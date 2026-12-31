@@ -1,0 +1,10 @@
+{
+  "name": "qwaddle-x",
+  "private": true,
+  "type": "module",
+  "workspaces": ["contracts", "packages/*", "app", "vendor/xlayer-pqc"],
+  "scripts": {
+    "build": "npm run build -w contracts && npm run build -w app",
+    "test": "npm test -w contracts"
+  }
+}

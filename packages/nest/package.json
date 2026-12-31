@@ -1,0 +1,12 @@
+{
+  "name": "@qwaddle/nest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "viem": "^2.30.0",
+    "xlayer-pqc": "*"
+  }
+}
