@@ -12,7 +12,7 @@ import { useApp } from "../state";
 
 /** What is for sale now: the newest six, and the lowest price of each collection. */
 async function market(cols: Collection[]) {
-  const live = await listings(120);
+  const live = await listings(200);
   const floors = new Map<string, bigint>();
   for (const l of live) {
     const k = l.collection.toLowerCase();
@@ -67,7 +67,8 @@ export function Home() {
   const { data: acts } = useLoad(() => activity(0, 8), [], 20_000);
   const { data: sale } = useLoad(async () => (cols ? market(cols) : undefined), [cols?.length], 20_000);
   const byAddress = useMemo(() => new Map(cols?.map((c) => [c.address.toLowerCase(), c])), [cols]);
-  const genesis = cols?.find((c) => c.isGenesis) ?? cols?.[0];
+  // Only our own collection may stand here: this is where visitors press Mint first.
+  const genesis = cols?.find((c) => c.isGenesis);
   if (deploymentError) return <div className="page"><EmptyState as="h1" title="Not open here yet" pose="sleep">{deploymentError}</EmptyState></div>;
   return (
     <div className="page home">

@@ -19,6 +19,22 @@ library SSTORE2 {
         if (pointer == address(0)) revert WriteFailed();
     }
 
+    /// Several pieces as one, each copied straight to its place.
+    function readAll(address[] memory pointers) internal view returns (bytes memory data) {
+        uint256 size;
+        for (uint256 i = 0; i < pointers.length; ++i) size += pointers[i].code.length - 1;
+        data = new bytes(size);
+        uint256 at = 32;
+        for (uint256 i = 0; i < pointers.length; ++i) {
+            address p = pointers[i];
+            uint256 n = p.code.length - 1;
+            assembly ("memory-safe") {
+                extcodecopy(p, add(data, at), 1, n)
+            }
+            at += n;
+        }
+    }
+
     function read(address pointer) internal view returns (bytes memory data) {
         uint256 size = pointer.code.length;
         if (size == 0) return data;

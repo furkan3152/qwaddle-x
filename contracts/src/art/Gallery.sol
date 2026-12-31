@@ -44,7 +44,8 @@ contract Gallery is Art {
         uint32 copies;
     }
 
-    uint256 public constant MAX_PARTS = 8;
+    /// About 120 KB. Wallets and nodes stop a read at 50M gas or less; a full image needs under 30M.
+    uint256 public constant MAX_PARTS = 5;
     uint256 internal constant MAX_TRAITS = 24;
 
     PixelRenderer public immutable renderer;
@@ -128,8 +129,8 @@ contract Gallery is Art {
 
     function image(address collection, uint256 i) public view returns (bytes memory out) {
         address[] storage parts = _pieces[collection][i].parts;
-        out = SSTORE2.read(parts[0]);
-        for (uint256 k = 1; k < parts.length; ++k) out = bytes.concat(out, SSTORE2.read(parts[k]));
+        address[] memory list = parts;
+        out = SSTORE2.readAll(list);
     }
 
     function imageURI(address collection, uint256 i) public view returns (string memory) {
@@ -158,7 +159,7 @@ contract Gallery is Art {
         for (uint256 k = 0; k < traits.length; ++k) {
             attrs = abi.encodePacked(attrs, '{"trait_type":"', traits[k], '","value":"', values[k], '"},');
         }
-        return renderer.json(name, t.description, imageURI(collection, i), bytes.concat(attrs, _history(t.unbroken)));
+        return renderer.json(name, t.description, imageURI(collection, i), bytes.concat(attrs, _history(t.history)));
     }
 
     function _label(Stored storage s) private view returns (string memory, string[] memory, string[] memory) {

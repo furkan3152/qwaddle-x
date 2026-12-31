@@ -83,6 +83,10 @@ export class Limit {
     this.max = max;
     this.ms = ms;
   }
+  /** Whether the next `take` would be refused. */
+  full(key: string, now = Date.now()): boolean {
+    return (this.seen.get(key) ?? []).filter((t) => now - t < this.ms).length >= this.max;
+  }
   take(key: string, now = Date.now()): boolean {
     const recent = (this.seen.get(key) ?? []).filter((t) => now - t < this.ms);
     if (recent.length >= this.max) {

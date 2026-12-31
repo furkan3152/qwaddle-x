@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { bytesToHex, concat, hexToBytes, parseEther, zeroHash, type Hex } from "viem";
-import { NO_PASS, world } from "./kit.ts";
+import { BROKEN, NO_PASS, TRUSTED, UNBROKEN, world } from "./kit.ts";
 
 const json = (uri: string) => JSON.parse(Buffer.from(uri.slice(uri.indexOf(",") + 1), "base64").toString());
 const PNG = "0x89504e470d0a1a0a0000000d49484452" as Hex;
@@ -152,10 +152,10 @@ describe("Selling terms", () => {
     const fan = await w.openNest(2);
     await fan.run([w.call(c, "mint", [4n, NO_PASS])]);
     for (const n of [20, 21, 3]) await w.viem.assertions.revertWithCustomError(creator.run([w.call(c, "reduceSupply", [n])]), c, "BadConfig");
-    await creator.run([w.call(c, "reduceSupply", [5])]);
+    await creator.run([w.call(c, "mintReserve", [1n, creator.address]), w.call(c, "reduceSupply", [5])]);
     assert.deepEqual([await c.read.maxSupply(), await c.read.reserve()], [5, 1]);
     await w.viem.assertions.revertWithCustomError(fan.run([w.call(c, "mint", [1n, NO_PASS])]), c, "SoldOut");
-    await creator.run([w.call(c, "mintReserve", [1n, creator.address])]);
+    await w.viem.assertions.revertWithCustomError(creator.run([w.call(c, "mintReserve", [1n, creator.address])]), c, "SoldOut");
     assert.equal(await c.read.totalMinted(), 5);
   });
 
@@ -211,18 +211,19 @@ describe("X Layer's own post-quantum accounts", () => {
     for (const x of [loner, empty, odd, none]) assert.equal(await w.hub.read.isQuantumSafe([x.address]), false);
   });
 
-  it("mints through the badge door, receives with history intact, and sells", async () => {
+  it("mints with its own badge, sells, and leaves the mark Trusted", async () => {
     const w = await world();
     const a = await official(w);
     const c = await w.launch(await w.openNest(1), { schedule: { passRoot: zeroHash, passStart: 0, badgeStart: 1, publicStart: 0 } });
     const does = (x: ReturnType<typeof w.call>) => a.write.run([x.to, x.data]);
-    await does(w.call(c, "mint", [1n, NO_PASS]));
-    assert.equal(await c.read.isUnbroken([1n]), true);
+    await w.badge.write.give([a.address]);
+    await does(w.call(c, "mint", [1n, { holder: a.address, proof: [], signature: "0x" }]));
+    assert.equal(await c.read.historyOf([1n]), TRUSTED);
     await does(w.call(c, "approve", [w.market.address, 1n]));
     await does(w.call(w.market, "list", [c.address, 1n, parseEther("1")]));
     const n = await w.openNest(2);
     await w.market.write.buy([1n, n.address], { account: w.bob.account, value: parseEther("1") });
-    assert.equal(await c.read.isUnbroken([1n]), true);
+    assert.equal(await c.read.historyOf([1n]), TRUSTED);
   });
 });
 
@@ -233,10 +234,10 @@ describe("Who presses the button", () => {
     const [a, b] = [await w.openNest(2), await w.openNest(3)];
     await a.run([w.call(c, "mint", [2n, NO_PASS]), w.call(c, "setApprovalForAll", [w.alice.account.address, true])]);
     await c.write.transferFrom([a.address, b.address, 1n], { account: w.alice.account });
-    assert.equal(await c.read.isUnbroken([1n]), false);
+    assert.equal(await c.read.historyOf([1n]), BROKEN);
     await a.run([w.call(c, "setApprovalForAll", [b.address, true])]);
     await b.run([w.call(c, "transferFrom", [a.address, b.address, 2n])]);
-    assert.equal(await c.read.isUnbroken([2n]), true);
+    assert.equal(await c.read.historyOf([2n]), UNBROKEN);
   });
 });
 

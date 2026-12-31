@@ -7,7 +7,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { Hex } from "viem";
 import { explain } from "../lib/chain";
 import { CHAIN_ID } from "../lib/config";
-import { nestAddress } from "../lib/data";
+import { nestAddress, nestInfo } from "../lib/data";
 import {
   createPasskey, lockInBox, newRecoveryCode, NoPrf, passkeysLikely, randomSecret, recoveryIdOf, recoverySecret, unlockWith, usePasskey, type SavedNest,
 } from "../lib/keys";
@@ -86,9 +86,10 @@ export function OpenNestDialog() {
     setStep("code");
   };
 
-  const settle = async (secret: Uint8Array, recoveryId: Hex, how: Partial<SavedNest>) => {
+  const settle = async (secret: Uint8Array, recoveryId: Hex, how: Partial<SavedNest>, known?: Hex | null) => {
     const k = await unlockWith(secret);
-    const nest = await nestAddress(k.id, recoveryId);
+    const nest = known ?? (await nestAddress(k.id, recoveryId));
+    if ((await nestInfo(nest, { main: k.id, recovery: recoveryId })).main !== k.id) throw new Error("This key no longer opens its Nest: a recovery replaced it. Use the newer key.");
     adopt({ nest, firstMain: k.id, firstRecovery: recoveryId, main: k.id, how: "passkey", ...how }, k.publicKey);
     close();
   };
@@ -112,7 +113,7 @@ export function OpenNestDialog() {
   const again = () => attempt(async () => {
     const got = await usePasskey();
     if (!got.recoveryId) throw new Error("That passkey was not made by Qwaddle");
-    await settle(got.secret, got.recoveryId, { how: "passkey", credential: got.credential });
+    await settle(got.secret, got.recoveryId, { how: "passkey", credential: got.credential }, got.nest);
   });
 
   const reopen = (e?: FormEvent) => {

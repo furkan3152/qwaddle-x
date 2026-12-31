@@ -17,7 +17,7 @@ export interface Piece {
 }
 export type Book =
   | { kind: "layers"; schema: Schema }
-  | { kind: "gallery"; pieces: Piece[]; total: number }
+  | { kind: "gallery"; pieces: Piece[]; total: number; having: Map<string, number> }
   | { kind: "remote"; base: string; suffix: string };
 
 /** A trait of a token, and how many in a hundred have it. */
@@ -26,6 +26,8 @@ export interface TokenTrait {
   value: string;
   percent: number | null;
 }
+
+const traitKey = (t: { name: string; value: string }) => `${t.name}\n${t.value}`;
 
 const books = new Map<string, Promise<Book>>();
 export function book(address: Address): Promise<Book> {
@@ -49,7 +51,9 @@ async function open(address: Address): Promise<Book> {
     );
     let upTo = 0;
     const pieces = pages.flat().map((l) => ({ name: l.name, copies: l.copies, upTo: (upTo += l.copies), traits: l.traits.map((t, i) => ({ name: t, value: l.values[i]! })) }));
-    return { kind: "gallery", pieces, total: upTo };
+    const having = new Map<string, number>();
+    for (const p of pieces) for (const k of new Set(p.traits.map(traitKey))) having.set(k, (having.get(k) ?? 0) + p.copies);
+    return { kind: "gallery", pieces, total: upTo, having };
   }
   if (same(art, d.remote)) {
     const [base, suffix] = await reader.readContract({ address: d.remote, abi: remoteAbi, functionName: "placeOf", args: [address] });
@@ -82,11 +86,39 @@ const once = (key: string, load: () => Promise<string>) => {
   return pictures.get(key)!;
 };
 
-const pieceOf = (b: Extract<Book, { kind: "gallery" }>, slot: number) => b.pieces.findIndex((p) => p.upTo >= slot);
+function pieceOf(b: Extract<Book, { kind: "gallery" }>, slot: number): number {
+  let [low, high] = [0, b.pieces.length];
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (b.pieces[mid]!.upTo >= slot) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+/** A few bytes can claim to be a picture of a billion pixels, which would freeze the page that opens it. */
+export function tooWide(uri: string): boolean {
+  const b = Uint8Array.from(atob(uri.slice(uri.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+  const v = new DataView(b.buffer);
+  const tag = (at: number) => String.fromCharCode(...b.slice(at, at + 4));
+  let [w, h] = [0, 0];
+  if (b[0] === 0x89) [w, h] = [v.getUint32(16), v.getUint32(20)];
+  else if (b[0] === 0x47) [w, h] = [v.getUint16(6, true), v.getUint16(8, true)];
+  else if (tag(12) === "VP8X") [w, h] = [(v.getUint32(24, true) & 0xffffff) + 1, (v.getUint32(26, true) >> 8) + 1];
+  else if (tag(12) === "VP8 ") [w, h] = [v.getUint16(26, true) & 0x3fff, v.getUint16(28, true) & 0x3fff];
+  else if (tag(12) === "VP8L") [w, h] = [(v.getUint32(21, true) & 0x3fff) + 1, ((v.getUint32(21, true) >>> 14) & 0x3fff) + 1];
+  else if (b[0] === 0xff) {
+    for (let i = 2; i + 9 < b.length && b[i] === 0xff; i += 2 + v.getUint16(i + 2)) {
+      const m = b[i + 1]!;
+      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) { [h, w] = [v.getUint16(i + 5), v.getUint16(i + 7)]; break; }
+    }
+  }
+  return w > 4096 || h > 4096;
+}
 const fromGallery = (address: Address, i: number) =>
   once(`${artKey(address)}/${i}`, async () => {
     const d = await getDeployment();
-    return reader.readContract({ address: d.gallery, abi: galleryAbi, functionName: "imageURI", args: [address, BigInt(i)] });
+    const uri = await reader.readContract({ address: d.gallery, abi: galleryAbi, functionName: "imageURI", args: [address, BigInt(i)] });
+    return tooWide(uri) ? "" : uri;
   });
 
 /** Public gateways this site may read; see the content policy in vite.config.ts. */
@@ -96,9 +128,15 @@ interface Metadata { name?: string; image?: string; attributes?: { trait_type?: 
 const metadata = new Map<string, Promise<Metadata>>();
 export function remoteMetadata(uri: string): Promise<Metadata> {
   if (!metadata.has(uri)) {
-    const p = fetch(viaGateway(uri)).then((r) => {
-      if (!r.ok) throw new Error("The metadata did not load");
-      return r.json() as Promise<Metadata>;
+    const p = fetch(viaGateway(uri)).then(async (r) => {
+      if (!r.ok || !r.body) throw new Error("The metadata did not load");
+      let text = "";
+      const [read, utf8] = [r.body.getReader(), new TextDecoder()];
+      for (let part = await read.read(); !part.done; part = await read.read()) {
+        text += utf8.decode(part.value, { stream: true });
+        if (text.length > 256_000) { void read.cancel(); throw new Error("The metadata is too large"); }
+      }
+      return JSON.parse(text) as Metadata;
     });
     p.catch(() => metadata.delete(uri));
     metadata.set(uri, p);
@@ -118,6 +156,8 @@ export async function picture(address: Address, t: Pick<Token, "seed" | "slot">)
 
 /** One picture for the whole collection: its most common traits stacked, or its first piece. */
 export async function cover(address: Address): Promise<string> {
+  const d = await getDeployment();
+  if (same(await reader.readContract({ address, abi: collectionAbi, functionName: "art" }), d.gallery)) return fromGallery(address, 0); // without reading all its labels
   const b = await book(address);
   if (b.kind === "gallery") return fromGallery(address, 0);
   if (b.kind === "remote") return fromRemote(b, 1);
@@ -139,15 +179,14 @@ export function tokenTraits(b: Book, t: Pick<Token, "seed" | "slot">): TokenTrai
   }
   return [];
 }
-const share = (b: Extract<Book, { kind: "gallery" }>, x: { name: string; value: string }) =>
-  (b.pieces.reduce((s, p) => (p.traits.some((y) => y.name === x.name && y.value === x.value) ? s + p.copies : s), 0) / b.total) * 100;
+const share = (b: Extract<Book, { kind: "gallery" }>, x: { name: string; value: string }) => ((b.having.get(traitKey(x)) ?? 0) / b.total) * 100;
 
 /** Every trait a filter can offer. */
 export function allTraits(b: Book): { name: string; value: string }[] {
   if (b.kind === "layers") return b.schema.categories.flatMap((c) => c.traits.map((t) => ({ name: c.name, value: t.name })));
   if (b.kind === "remote") return [];
   const seen = new Map<string, { name: string; value: string }>();
-  for (const p of b.pieces) for (const t of p.traits) seen.set(`${t.name}\n${t.value}`, t);
+  for (const p of b.pieces) for (const t of p.traits) seen.set(traitKey(t), t);
   return [...seen.values()].sort((a, z) => a.name.localeCompare(z.name) || a.value.localeCompare(z.value));
 }
 

@@ -28,10 +28,17 @@ interface IOfficialAccount {
  *   switched its ECDSA key off in `EoaPolicy`.
  *
  * Both can change (a key switched back on, an owner added), so callers ask again every time.
+ * And both can be asked only for their word: an owner may replace the code of such an account, and
+ * no contract can see that. They are welcome everywhere here, but only a Nest, whose code can never
+ * change, keeps an NFT's history Unbroken.
+ *
+ * An account's own answers get a fixed amount of gas, so a hostile one cannot spoil a longer read.
  * Neither X Layer contract is published with source; we read their behaviour from the chain.
  */
 abstract contract XLayerAccounts {
     uint256 private constant MAX_OWNERS = 8;
+    /// Four times what the real accounts used when we measured them (about 15,000 each).
+    uint256 private constant ANSWER_GAS = 60_000;
 
     IEoaPolicy public immutable policy;
     /// Zero where X Layer has no register (testnet).
@@ -55,13 +62,24 @@ abstract contract XLayerAccounts {
     function isOfficialAccount(address who) public view returns (bool) {
         if (address(registry) == address(0) || who.code.length == 0 || _delegates(who)) return false;
         if (!registry.registeredAccounts(who)) return false;
-        bytes32[] memory keys = IOfficialAccount(who).getOwnerKeys();
-        if (keys.length == 0 || keys.length > MAX_OWNERS) return false;
-        for (uint256 i = 0; i < keys.length; ++i) {
-            (address validator,) = IOfficialAccount(who).getOwnerConfig(keys[i]);
-            if (validator == address(0) || (validator != validatorA && validator != validatorB)) return false;
+        // The largest answer accepted: offset, length and MAX_OWNERS keys.
+        (bool ok, uint256[] memory r) = _ask(who, abi.encodeCall(IOfficialAccount.getOwnerKeys, ()), 2 + MAX_OWNERS);
+        if (!ok || r[0] != 32 || r[1] == 0 || r[1] > MAX_OWNERS) return false;
+        for (uint256 i = 0; i < r[1]; ++i) {
+            (bool known, uint256[] memory c) = _ask(who, abi.encodeCall(IOfficialAccount.getOwnerConfig, (bytes32(r[2 + i]))), 2);
+            if (!known || c[0] == 0 || (c[0] != uint160(validatorA) && c[0] != uint160(validatorB))) return false;
         }
         return true;
+    }
+
+    /// Copies at most `words` of the answer, whatever its real length, and never reverts.
+    function _ask(address who, bytes memory data, uint256 words) private view returns (bool ok, uint256[] memory r) {
+        r = new uint256[](words);
+        uint256 gasLimit = ANSWER_GAS;
+        assembly ("memory-safe") {
+            ok := staticcall(gasLimit, who, add(data, 32), mload(data), add(r, 32), mul(words, 32))
+            ok := and(ok, gt(returndatasize(), 63))
+        }
     }
 
     /// An EIP-7702 delegation is exactly 0xef0100 and an address.

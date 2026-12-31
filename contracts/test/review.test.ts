@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { encodeAbiParameters, keccak256, parseEther, zeroAddress, concat, type Address } from "viem";
+import { bytesToHex, concat, encodeAbiParameters, keccak256, parseEther, zeroAddress, zeroHash, type Address, type Hex } from "viem";
 import { recoverDigest, signRecovery } from "@qwaddle/nest";
-import { CHAIN, mainKey, NO_PASS, world } from "./kit.ts";
+import { BROKEN, CHAIN, NO_PASS, TRUSTED, UNBROKEN, mainKey, world } from "./kit.ts";
 
 const attributes = (uri: string) => JSON.parse(Buffer.from(uri.split(",")[1]!, "base64").toString()).attributes as { trait_type: string; value: string }[];
+
+const KEY = `0x${"11".repeat(32)}` as Hex;
+
+/** A read with only this much gas; viem passes it on but its types leave it out. */
+const within = (gas: bigint) => ({ gas }) as {};
 
 // Found by review before deployment; each test keeps one of them fixed.
 describe("Review: fixed", () => {
@@ -19,15 +24,15 @@ describe("Review: fixed", () => {
     await w.upgrade(eoa.address, false); // old key back on
     assert.equal(await w.hub.read.isQuantumSafe([eoa.address]), false);
     await w.networkHelpers.time.increase(365 * 86400);
-    assert.equal(await c.read.isUnbroken([1n]), false);
-    assert.equal((await c.read.tokens([1n, 1n]))[0]!.unbroken, false);
+    assert.equal(await c.read.historyOf([1n]), BROKEN);
+    assert.equal((await c.read.tokens([1n, 1n]))[0]!.history, TRUSTED); // lists show what is written; the token itself asks again
     const snap = await w.networkHelpers.takeSnapshot();
     await c.write.report([1n], { account: w.thief.account }); // anyone can make it permanent
     await w.upgrade(eoa.address);
-    assert.equal(await c.read.isUnbroken([1n]), false);
+    assert.equal(await c.read.historyOf([1n]), BROKEN);
     await snap.restore();
     await c.write.transferFrom([eoa.address, b.address, 1n], { account: eoa }); // moved by that ordinary key
-    assert.equal(await c.read.isUnbroken([1n]), false);
+    assert.equal(await c.read.historyOf([1n]), BROKEN);
     await c.write.reveal([1n]);
     assert.equal(attributes(await c.read.tokenURI([1n])).at(-1)!.value, "Broken");
   });
@@ -38,7 +43,7 @@ describe("Review: fixed", () => {
     const a = await w.openNest(2);
     await a.run([w.call(c, "mint", [1n, NO_PASS])]);
     await c.write.report([1n], { account: w.thief.account });
-    assert.equal(await c.read.isUnbroken([1n]), true);
+    assert.equal(await c.read.historyOf([1n]), UNBROKEN);
   });
 
   it("a contract that got onto EoaPolicy's list does not count as an upgraded wallet", async () => {
@@ -176,5 +181,120 @@ describe("Review: holds", () => {
       await snap.restore();
     }
     assert.ok(bought > 0);
+  });
+
+  it("an account that may replace its own code is welcome, but never proven", async () => {
+    const w = await world();
+    const a = await w.viem.deployContract("AccountStand");
+    await a.write.addOwner([KEY, w.validators[0]]);
+    await w.registry.write.register([a.address, true]);
+    const c = await w.launch(await w.openNest(1));
+    const m = w.call(c, "mint", [1n, NO_PASS]);
+    await a.write.run([m.to, m.data]);
+    const nest = await w.openNest(2);
+    const t = w.call(c, "transferFrom", [a.address, nest.address, 1n]);
+    await a.write.run([t.to, t.data]);
+    assert.equal(await c.read.historyOf([1n]), TRUSTED); // back in a Nest, still not Unbroken
+    await nest.run([w.call(c, "approve", [a.address, 1n])]);
+    await nest.run([w.call(c, "mint", [1n, NO_PASS]), w.call(c, "approve", [a.address, 2n])]);
+    const u = w.call(c, "transferFrom", [nest.address, (await w.openNest(3)).address, 2n]);
+    await a.write.run([u.to, u.data]);
+    assert.equal(await c.read.historyOf([2n]), TRUSTED); // nor when such an account only pressed the button
+  });
+
+  it("a hostile holder cannot make the collection or the market unreadable", async () => {
+    const w = await world();
+    const a = await w.viem.deployContract("AccountStand");
+    await a.write.addOwner([KEY, w.validators[0]]);
+    await w.registry.write.register([a.address, true]);
+    const c = await w.launch(await w.openNest(1), { perAccount: 3 });
+    const fan = await w.openNest(2);
+    await fan.run([w.call(c, "mint", [2n, NO_PASS])]);
+    const m = w.call(c, "mint", [3n, NO_PASS]);
+    await a.write.run([m.to, m.data]);
+    assert.equal((await c.read.tokens([1n, 5n], within(16_000_000n))).length, 5);
+    await w.test.setCode({ address: a.address, bytecode: "0x5b600056" }); // loops for ever
+    assert.equal((await c.read.tokens([1n, 5n], within(1_000_000n))).length, 5);
+    assert.equal(await c.read.historyOf([3n], within(200_000n)), BROKEN);
+    assert.deepEqual(await w.market.read.liveIn([c.address, 1n, 5n], within(1_000_000n)), []);
+    await w.test.setCode({ address: a.address, bytecode: "0x620f42405ff3" }); // answers with a million bytes
+    assert.equal(await w.hub.read.isOfficialAccount([a.address], within(200_000n)), false);
+  });
+
+  it("a listing dies with the seller's protection, so nobody buys a Broken NFT unawares", async () => {
+    const w = await world();
+    const c = await w.launch(await w.openNest(1));
+    const s = w.alice.account;
+    await w.upgrade(s.address, true);
+    await c.write.mint([1n, NO_PASS], { account: s });
+    await c.write.approve([w.market.address, 1n], { account: s });
+    await w.market.write.list([c.address, 1n, 1000n], { account: s });
+    assert.equal(await c.read.historyOf([1n]), TRUSTED);
+    await w.policy.write.set([s.address, false]);
+    assert.equal(await w.market.read.isLive([1n]), false);
+    const b = await w.openNest(3);
+    await w.viem.assertions.revertWithCustomError(w.market.write.buy([1n, b.address], { account: w.bob.account, value: 1000n }), w.market, "NotLive");
+  });
+
+  it("one badge opens the badge door once, for the wallet itself or for its Nest", async () => {
+    const w = await world();
+    const c = await w.launch(await w.openNest(1), { perAccount: 1, schedule: { passRoot: zeroHash, passStart: 0, badgeStart: 1, publicStart: 0 } });
+    const own = w.freshHolder();
+    await w.badge.write.give([own.address]);
+    await w.upgrade(own.address, true);
+    await w.test.impersonateAccount({ address: own.address });
+    await w.test.setBalance({ address: own.address, value: w.okb("1") });
+    await w.viem.assertions.revertWithCustomError(c.write.mint([1n, NO_PASS], { account: own.address }), c, "NotOpen");
+    await c.write.mint([1n, { holder: own.address, proof: [], signature: "0x" }], { account: own.address });
+    const n = await w.openNest(2);
+    const tree = w.passes([own.address, n.address]);
+    await assert.rejects(n.run([w.call(c, "mint", [1n, await w.usePass(tree, own, c.address, n.address)])]));
+    assert.equal(await c.read.totalMinted(), 1);
+  });
+
+  it("a post-quantum account with a badge gets the early price after the public opening too", async () => {
+    const w = await world();
+    const c = await w.launch(await w.openNest(1), { price: 500n, earlyPrice: 0n, schedule: { passRoot: zeroHash, passStart: 0, badgeStart: 1, publicStart: 1 } });
+    const me = w.alice.account;
+    await w.upgrade(me.address, true);
+    await w.badge.write.give([me.address]);
+    await c.write.mint([1n, { holder: me.address, proof: [], signature: "0x" }], { account: me });
+    assert.equal(await c.read.ownerOf([1n]).then((x) => x.toLowerCase()), me.address.toLowerCase());
+  });
+
+  it("shrinking the supply shrinks the free reserve with it", async () => {
+    const w = await world();
+    const creator = await w.openNest(1);
+    const c = await w.launch(creator, { maxSupply: 20, reserve: 2 });
+    await creator.run([w.call(c, "mintReserve", [1n, creator.address]), w.call(c, "reduceSupply", [10])]);
+    assert.equal(await c.read.reserve(), 1);
+    await creator.run([w.call(c, "reduceSupply", [5])]);
+    assert.deepEqual([await c.read.reserve(), await c.read.reserveMinted()], [1, 1]); // already minted: it stays
+    await assert.rejects(creator.run([w.call(c, "mintReserve", [1n, creator.address])]));
+  });
+
+  it("sealed art cannot live on a server or under a name that can point elsewhere later", async () => {
+    const w = await world();
+    const creator = await w.openNest(1);
+    const c = await w.found(creator, { art: 2, maxSupply: 3, reserve: 0 });
+    for (const base of ["http://creator.example/meta/", "https://creator.example/", "ipfs://ipns/creator.example/", "ipns://creator.example/"]) {
+      await assert.rejects(creator.run([w.call(w.remote, "set", [c.address, base, ""])]));
+    }
+    await creator.run([w.call(w.remote, "set", [c.address, "ipfs://bafybeigdyrzt/", ".json"]), w.call(c, "seal")]);
+    assert.equal(await c.read.isSealed(), true);
+  });
+
+  it("the largest image can be read well within what a node allows", async () => {
+    const w = await world();
+    const creator = await w.openNest(1);
+    const c = await w.found(creator, { art: 1, maxSupply: 1, reserve: 0 });
+    const part = bytesToHex(new Uint8Array(24_575).fill(7));
+    const head = concat(["0x89504e470d0a1a0a0000000d49484452", bytesToHex(new Uint8Array(24_559).fill(7))]);
+    await creator.run([w.call(w.gallery, "add", [c.address, [{ name: "", traits: [], values: [], copies: 1, image: head }]])]);
+    for (let i = 0; i < 2; i++) await creator.run([w.call(w.gallery, "addPart", [c.address, part])]);
+    await creator.run([w.call(c, "seal"), w.call(c, "mint", [1n, NO_PASS])]);
+    await w.networkHelpers.mine(2);
+    await c.write.reveal([1n]);
+    assert.ok((await c.read.tokenURI([1n], within(16_000_000n))).length > 120_000); // three parts; five need under 30M, and X Layer's RPC stops at 50M
   });
 });

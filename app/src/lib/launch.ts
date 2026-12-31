@@ -17,11 +17,36 @@ export type ArtDraft =
   | { kind: "remote"; base: string; suffix: string };
 
 /**
- * Bytes of calls per transaction. Storing 60 KB takes about 14 million gas, which stays below the
- * 16.7 million a single transaction may use after Ethereum's Osaka upgrade.
+ * Gas per transaction. A single one may use at most 16.7 million after Ethereum's Osaka upgrade,
+ * and these are estimates on the high side: per byte stored and sent, and per piece of finished art.
  */
-const ROOM = 60_000;
-const weigh = (c: Call) => size(c.data) + 300;
+const FULL = 12_500_000;
+const PER_BYTE = 225;
+const PER_PIECE = 230_000;
+interface Step { call: Call; gas: number }
+const step = (call: Call, pieces = 0): Step => ({ call, gas: 30_000 + size(call.data) * PER_BYTE + pieces * PER_PIECE });
+const padded = (bytes: number) => 64 + Math.ceil(bytes / 32) * 32;
+/** Of one piece inside an `add` call: its image and every trait take room of their own. */
+const pieceGas = (p: PieceDraft, first: Hex) =>
+  PER_PIECE + PER_BYTE * (256 + padded(p.name.length) + padded(size(first)) + p.traits.reduce((s, t) => s + 64 + padded(t.name.length) + padded(t.value.length), 0));
+
+/** As many steps per transaction as fit, in order. */
+export function pack(steps: Step[]): Call[][] {
+  const batches: Call[][] = [];
+  let gas = Infinity;
+  for (const s of steps) {
+    if (gas + s.gas > FULL || batches.at(-1)!.length >= 40) { batches.push([]); gas = 0; }
+    batches.at(-1)!.push(s.call);
+    gas += s.gas;
+  }
+  return batches;
+}
+/** The holder list goes on chain too, so each of them can find their proof without a server. */
+export const listSteps = (at: Address, holders: Address[], from = 0): Step[] => {
+  const out: Step[] = [];
+  for (let i = from * LIST_BATCH; i < holders.length; i += LIST_BATCH) out.push(step(call(at, collectionAbi, "publishList", [concat(holders.slice(i, i + LIST_BATCH))])));
+  return out;
+};
 
 /** What the chain already has of a collection that is being uploaded. */
 export interface Progress { pieces: number; lastParts: number; palette: boolean; categories: number[]; remote: boolean; listed: number; isSealed: boolean }
@@ -48,52 +73,43 @@ export async function progressOf(at: Address, kind: ArtDraft["kind"]): Promise<P
 export async function plan(at: Address, art: ArtDraft, holders: Address[], done: Progress = NOTHING): Promise<Call[][]> {
   if (done.isSealed) return [];
   const d = await getDeployment();
-  const calls: Call[] = [];
+  const steps: Step[] = [];
+  const add = (c: Call, pieces = 0) => steps.push(step(c, pieces));
   if (art.kind === "gallery") {
     // A group of small pieces shares one call; the parts of a large one follow it directly.
     let group: ReturnType<typeof contractPiece>[] = [];
-    let weight = 0;
-    const flush = () => { if (group.length) calls.push(call(d.gallery, galleryAbi, "add", [at, group])); group = []; weight = 0; };
-    const rest = (all: Hex[], from: number) => { for (const p of all.slice(from)) calls.push(call(d.gallery, galleryAbi, "addPart", [at, p])); };
+    let gas = 0;
+    const flush = () => { if (group.length) add(call(d.gallery, galleryAbi, "add", [at, group]), group.length); group = []; gas = 0; };
+    const rest = (all: Hex[], from: number) => { for (const p of all.slice(from)) add(call(d.gallery, galleryAbi, "addPart", [at, p])); };
     if (done.pieces) rest(parts(art.pieces[done.pieces - 1]!.image), done.lastParts);
     for (const p of art.pieces.slice(done.pieces)) {
       const all = parts(p.image);
-      if (weight + size(all[0]!) > ROOM * 0.9) flush();
+      const own = pieceGas(p, all[0]!);
+      if (gas + own > FULL * 0.95) flush();
       group.push(contractPiece(p, all[0]!));
-      weight += size(all[0]!) + 700;
+      gas += own;
       if (all.length > 1) { flush(); rest(all, 1); }
     }
     flush();
   } else if (art.kind === "remote") {
-    if (!done.remote) calls.push(call(d.remote, remoteAbi, "set", [at, art.base, art.suffix]));
+    if (!done.remote) add(call(d.remote, remoteAbi, "set", [at, art.base, art.suffix]));
   } else {
     const { palette, categories } = encode(art.categories);
-    if (!done.palette) calls.push(call(d.layers, layersAbi, "setPalette", [at, palette]));
-    for (const c of categories.slice(done.categories.length)) calls.push(call(d.layers, layersAbi, "addCategory", [at, c.name]));
+    if (!done.palette) add(call(d.layers, layersAbi, "setPalette", [at, palette]));
+    for (const c of categories.slice(done.categories.length)) add(call(d.layers, layersAbi, "addCategory", [at, c.name]));
     categories.forEach((c, i) => {
-      for (const t of c.traits.slice(done.categories[i] ?? 0)) calls.push(call(d.layers, layersAbi, "addTraits", [at, BigInt(i), [t.name], [t.weight], [t.layer]]));
+      for (const t of c.traits.slice(done.categories[i] ?? 0)) add(call(d.layers, layersAbi, "addTraits", [at, BigInt(i), [t.name], [t.weight], [t.layer]]));
     });
   }
-  // The holder list goes on chain too, so each of them can find their proof without a server.
-  for (let i = done.listed * LIST_BATCH; i < holders.length; i += LIST_BATCH) calls.push(call(at, collectionAbi, "publishList", [concat(holders.slice(i, i + LIST_BATCH))]));
-  calls.push(call(at, collectionAbi, "seal"));
-
-  const batches: Call[][] = [[]];
-  let weight = 0;
-  let work = 0;
-  for (const c of calls) {
-    if (batches.at(-1)!.length && (weight + weigh(c) > ROOM || work >= 40)) { batches.push([]); weight = work = 0; }
-    batches.at(-1)!.push(c);
-    weight += weigh(c);
-    work++;
-  }
-  return batches;
+  steps.push(...listSteps(at, holders, done.listed));
+  add(call(at, collectionAbi, "seal"));
+  return pack(steps);
 }
 
 /** Gas for everything, from measured costs: 200 per stored byte, 16 per byte sent, and the fixed parts. */
 export function gasFor(batches: Call[][], pieces: number): bigint {
   const bytes = batches.flat().reduce((s, c) => s + size(c.data), 0);
-  return 900_000n + BigInt(batches.length) * 230_000n + BigInt(bytes) * 225n + BigInt(pieces) * 230_000n;
+  return 900_000n + BigInt(batches.length) * 230_000n + BigInt(bytes * PER_BYTE + pieces * PER_PIECE);
 }
 
 export const createCall = (hub: Address, config: object): Call => call(hub, qwaddleAbi, "createCollection", [config]);

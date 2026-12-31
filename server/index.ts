@@ -5,7 +5,8 @@
  *
  *   CHAIN_ID       196, 1952 or 31337
  *   GAS_KEY        ordinary private key with a little OKB; never used for anything else
- *   DAILY_OKB      most it may spend in 24 hours (default 0.02); a restart starts the count over,
+ *   DAILY_OKB      most it may give away in 24 hours (default 0.02), batches that promised to repay
+ *                  and failed included; a restart starts the count over,
  *                  so the balance on the key is the real ceiling: keep it small
  *   ALLOW_ORIGIN   the site's origin
  *   PROXIES        how many proxies of ours stand in front (default 0); only the address the
@@ -41,8 +42,11 @@ const PROXIES = Number(process.env.PROXIES ?? 0);
 const perNest = new Limit(30, 24 * HOUR);
 const perPlace = { mint: new Limit(5, 24 * HOUR), action: new Limit(40, 24 * HOUR), heist: new Limit(12, HOUR), paid: new Limit(1500, 24 * HOUR) };
 const knocks = new Limit(90, 60_000); // before anything that costs us a question to the chain
-/** Shares of the day's money, so that a crowd at one door cannot shut the others. */
-const SHARE = { mint: 40n, action: 25n, heist: 10n, reveal: 25n, paid: 0n };
+/**
+ * Shares of the day's money, so that a crowd at one door cannot shut the others. "paid" is money at
+ * risk: a batch that repays us can still fail in its block, which undoes the repayment, not the gas.
+ */
+const SHARE = { mint: 35n, action: 20n, heist: 10n, reveal: 20n, paid: 15n };
 type Kind = keyof typeof SHARE;
 const spending: { at: number; wei: bigint; kind: Kind }[] = [];
 const spentToday = (kind?: Kind) => {
@@ -50,12 +54,15 @@ const spentToday = (kind?: Kind) => {
   return spending.reduce((s, x) => (!kind || x.kind === kind ? s + x.wei : s), 0n);
 };
 const recent = new Limit(1, 10 * 60_000); // the same signed batch is paid for once
+/** Whoever has a repaying batch on its way waits for it; whoever had one fail is out for the day. */
+const underway = new Map<string, Promise<void>>();
+const failed = new Limit(1, 24 * HOUR);
 
 /** One at a time, so nonces never collide. */
 let line: Promise<unknown> = Promise.resolve();
 let waiting = 0;
 const inLine = <T>(f: () => Promise<T>): Promise<T> => {
-  if (waiting >= 60) throw new Error("Slow down a little and try again.");
+  if (waiting >= 100) throw new Error("Slow down a little and try again.");
   waiting++;
   const p = line.then(f, f).finally(() => waiting--);
   line = p.catch(() => {});
@@ -70,9 +77,14 @@ async function nonce(): Promise<number> {
   return Math.max(theirs, next);
 }
 
-/** `fair` runs once everything else is fine, so a refusal never uses up somebody's allowance. */
-const send = (to: Address, data: Hex, kind: Kind, repays = 0n, fair: () => void = () => {}) => inLine(async () => {
+/** What the chain says it would take. Asked before the line, so a slow or bad batch holds up nobody. */
+async function weigh(to: Address, data: Hex) {
   const [estimate, price] = await Promise.all([pub.estimateGas({ account, to, data }), pub.getGasPrice()]); // reverts here if the chain would refuse it
+  return { estimate, price };
+}
+
+/** `fair` runs once everything else is fine, so a refusal never uses up somebody's allowance. */
+const send = ({ estimate, price }: Awaited<ReturnType<typeof weigh>>, to: Address, data: Hex, kind: Kind, repays = 0n, fair: () => void = () => {}) => inLine(async () => {
   if (kind === "paid") {
     if (repays < (estimate * price * 21n) / 20n) throw new Error("The gas price just went up. Try again.");
     if (estimate > MAX_PAID_GAS) throw new Error("Too large for one transaction.");
@@ -81,18 +93,28 @@ const send = (to: Address, data: Hex, kind: Kind, repays = 0n, fair: () => void 
   const roomy = (estimate * 12n) / 10n + (kind === "mint" || kind === "paid" ? 200_000n : 0n) + (kind === "reveal" ? 400_000n : 0n);
   const gas = roomy > 16_700_000n ? 16_700_000n : roomy; // the most one transaction may use on newer Ethereum rules
   const cost = gas * price;
-  if (kind !== "paid") {
-    if (gas > MAX_GAS) throw new Error("Too large for a free ride.");
-    if (spentToday() + cost > DAILY || spentToday(kind) + cost > (DAILY * SHARE[kind]) / 100n) throw new Error("Today's free gas is used up.");
-  }
+  if (kind !== "paid" && gas > MAX_GAS) throw new Error("Too large for a free ride.");
+  if (spentToday() + cost > DAILY || spentToday(kind) + cost > (DAILY * SHARE[kind]) / 100n) throw new Error("Today's free gas is used up.");
   fair();
-  if (kind !== "paid") spending.push({ at: Date.now(), wei: cost, kind }); // before sending: an unanswered broadcast may still land
+  const entry = { at: Date.now(), wei: cost, kind };
+  spending.push(entry); // before sending: an unanswered broadcast may still land
   const n = await nonce();
   const hash = await wallet.sendTransaction({ to, data, gas, gasPrice: price, nonce: n });
   next = n + 1;
   sentAt = Date.now();
-  return hash;
+  return { hash, entry };
 });
+
+/** A repaid batch stops counting as spent only when its receipt says it worked. */
+async function settle(hash: Hex, entry: (typeof spending)[number], who: string[]) {
+  try {
+    const r = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
+    if (r.status === "success") spending.splice(spending.indexOf(entry), 1);
+    else for (const x of who) failed.take(x);
+  } catch {
+    // No answer: it keeps counting.
+  }
+}
 
 const plain = (e: unknown) => {
   const m = e instanceof Error ? e.message : "";
@@ -119,12 +141,27 @@ createServer(async (req, res) => {
     if (!isAddress(to) || !isHex(data)) return say(400, { error: "Not a transaction" });
     const v = await judge(to, data, places);
     if (!perPlace[v.kind].take(from)) return say(429, { error: slow });
-    const hash = await send(to, data, v.kind, v.repays, () => {
-      if (["mint", "action"].includes(v.kind) && !perNest.take(v.who)) throw new Error(slow);
-      if (!recent.take(keccak256(data))) throw new Error(slow);
-    });
-    return say(200, { hash });
+    const who = v.kind === "paid" ? [from, v.who] : [];
+    if (who.some((x) => failed.full(x))) return say(429, { error: "Your last batch failed, so this wallet-free way is closed until tomorrow. Any wallet can still pay for it." });
+    // A launch sends one batch after another, so give the last one a moment to settle.
+    await Promise.race([Promise.all(who.map((x) => underway.get(x))), new Promise((ok) => setTimeout(ok, 15_000))]);
+    if (who.some((x) => underway.has(x))) return say(429, { error: "Your last one is still on its way. Slow down a little and try again." });
+    let release = () => {};
+    const mine = new Promise<void>((ok) => { release = ok; }).then(() => { for (const x of who) underway.delete(x); });
+    for (const x of who) underway.set(x, mine);
+    try {
+      const { hash, entry } = await send(await weigh(to, data), to, data, v.kind, v.repays, () => {
+        if (["mint", "action"].includes(v.kind) && !perNest.take(v.who)) throw new Error(slow);
+        if (!recent.take(keccak256(data))) throw new Error(slow);
+      });
+      if (who.length) void settle(hash, entry, who).finally(release);
+      return say(200, { hash });
+    } catch (e) {
+      release();
+      throw e;
+    }
   } catch (e) {
+    console.warn("refused:", e instanceof Error ? e.message.split("\n")[0]!.slice(0, 200) : e);
     return say(400, { error: plain(e) });
   }
 }).listen(Number(process.env.PORT ?? 8787), () => {
@@ -136,9 +173,14 @@ createServer(async (req, res) => {
 const revealedAt = new Map<Address, number>();
 const perCollection = new Limit(60, 24 * HOUR); // so one busy or hostile collection cannot use up the others' share
 async function reveal() {
-  const newest = await pub.readContract({ address: d.qwaddle!, abi: qwaddleAbi, functionName: "collections", args: [0n, 40n] });
-  // Genesis always, however many collections came after it.
-  for (const address of new Set([...(d.genesis ? [d.genesis] : []), ...newest])) {
+  const hub = { address: d.qwaddle!, abi: qwaddleAbi } as const;
+  const [newest, acts] = await Promise.all([
+    pub.readContract({ ...hub, functionName: "collections", args: [0n, 20n] }),
+    pub.readContract({ ...hub, functionName: "activity", args: [0n, 100n] }),
+  ]);
+  // Genesis always, then wherever somebody just minted, however many collections came after it.
+  const minted = acts.filter((a) => a.kind === 0).map((a) => a.collection);
+  for (const address of new Set([...(d.genesis ? [d.genesis] : []), ...minted, ...newest])) {
     if (Date.now() - (revealedAt.get(address) ?? 0) < 10_000) continue; // the node we ask may not have seen our last one yet
     try {
       const read = { address, abi: collectionAbi } as const;
@@ -147,7 +189,8 @@ async function reveal() {
       const [at, block] = await Promise.all([pub.readContract({ ...read, functionName: "drawBlockOf", args: [BigInt(revealed + 1)] }), pub.getBlockNumber({ cacheTime: 0 })]);
       if (block <= at || (address !== d.genesis && !perCollection.take(address))) continue;
       revealedAt.set(address, Date.now());
-      await send(address, encodeFunctionData({ abi: collectionAbi, functionName: "reveal", args: [15n] }), "reveal");
+      const data = encodeFunctionData({ abi: collectionAbi, functionName: "reveal", args: [15n] });
+      await send(await weigh(address, data), address, data, "reveal");
     } catch (e) {
       console.error(`reveal ${address}:`, e instanceof Error ? e.message.split("\n")[0] : e);
     }

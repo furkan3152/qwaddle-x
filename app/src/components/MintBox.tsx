@@ -26,6 +26,7 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
   const [n, setN] = useState(1);
   const [invite, setInvite] = useState(() => query("invite") ?? sessionStorage.getItem("qwaddle:invite") ?? "");
   const [mine, setMine] = useState(0);
+  const [spent, setSpent] = useState(false);
   const [won, setWon] = useState<Won | null>(null);
   const [checking, setChecking] = useState(false);
   // A wallet X Layer already counts as post-quantum needs no Nest.
@@ -35,6 +36,7 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
   useEffect(() => void sessionStorage.setItem("qwaddle:invite", invite), [invite]);
   useEffect(() => {
     if (!me) return setMine(0);
+    if (own) reader.readContract({ address: col.address, abi: collectionAbi, functionName: "passUsed", args: [own] }).then(setSpent, () => {});
     reader.readContract({ address: col.address, abi: collectionAbi, functionName: "mintedBy", args: [me] }).then((x) => setMine(Number(x)), () => {});
   }, [me, col.address, col.totalMinted]);
 
@@ -73,7 +75,9 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
 
   const room = Math.min(t.perAccount - mine, left);
   const working = !!busy || checking;
-  const price = state === "public" ? t.publicPrice : t.earlyPrice;
+  // Such a wallet can use its own badge, once, at the early price when that is lower.
+  const guest = !!own && !!wallet?.badge && !spent && isOpen(t.badgeStart) && (state !== "public" || t.earlyPrice < t.publicPrice);
+  const price = state === "public" && !guest ? t.publicPrice : t.earlyPrice;
   const label = (p: bigint) => (p ? `Mint for ${okbExact(p * BigInt(n))} OKB` : "Mint for free");
   const shown = state === "soon" && t.publicStart ? t.publicPrice : price;
   const early = isOpen(t.passStart) || isOpen(t.badgeStart);
@@ -108,13 +112,13 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
         <p className="hm-mint-closed"><b>You have your share.</b> This account already minted {int(mine)}.</p>
       ) : (
         <div className="stack">
-          {(state === "public" || (own && isOpen(t.badgeStart))) && (
+          {(state === "public" || guest) && (
             <div className="hm-mint-btns">
               {room > 1 && <Stepper value={n} onChange={setN} max={room} />}
-              <Button className="grow" variant="primary" size="lg" icon={me ? undefined : "shield"} loading={working} onClick={() => void mint(NO_PASS, state === "public" ? t.publicPrice : t.earlyPrice)}>{label(price)}</Button>
+              <Button className="grow" variant="primary" size="lg" icon={me ? undefined : "shield"} loading={working} onClick={() => void mint(guest ? { ...NO_PASS, holder: own! } : NO_PASS, price)}>{label(price)}</Button>
             </div>
           )}
-          {early && !(own && isOpen(t.badgeStart)) && (state !== "public" || t.earlyPrice < t.publicPrice) && (
+          {early && !guest && (state !== "public" || t.earlyPrice < t.publicPrice) && (
             <>
               <form className="x-invite" onSubmit={(e) => { e.preventDefault(); void viaPass((nest) => passFromInvite(col, nest, invite)); }}>
                 <Input aria-label="Invite code" placeholder="Invite code" value={invite} onChange={(e) => setInvite(e.target.value)} mono />

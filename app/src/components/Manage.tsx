@@ -1,10 +1,11 @@
 import { collectionAbi } from "@qwaddle/nest/abi";
-import { concat, zeroHash, type Address, type Hex } from "viem";
+import { zeroHash, type Address, type Hex } from "viem";
 import { useMemo, useState } from "react";
 import type { Collection } from "../lib/data";
 import { call } from "../lib/nest";
-import { listProblems, LIST_BATCH, parseList, saleFrom, saleProblems, termsOf, type Sale } from "../lib/sale";
-import { textError } from "../lib/studio";
+import { listSteps, pack } from "../lib/launch";
+import { listProblems, parseList, saleFrom, saleProblems, termsOf, type Sale } from "../lib/sale";
+import { linkError, textError } from "../lib/studio";
 import { useApp } from "../state";
 import { Button } from "./Button";
 import { Field, Input, Textarea } from "./Form";
@@ -21,20 +22,19 @@ export function Manage({ col, onDone }: { col: Collection; onDone: () => void })
   const [supply, setSupply] = useState("");
   const holders = useMemo(() => parseList(sale.list), [sale.list]);
   const problems = [...saleProblems(sale, col.terms.passRoot !== zeroHash), ...listProblems(holders)];
-  const aboutProblem = textError(about.description, 0, 1000, "Description") ?? (about.link && !/^https:\/\/\S{4,}$/.test(about.link) ? "The link must start with https://" : null);
+  const aboutProblem = textError(about.description, 0, 1000, "Description") ?? linkError(about.link);
   const left = col.reserve - col.reserveMinted;
 
   const saveSale = async () => {
     let root: Hex = col.terms.passRoot;
-    const calls = [];
     if (holders.addresses.length) {
       const { StandardMerkleTree } = await import("@openzeppelin/merkle-tree");
       root = StandardMerkleTree.of(holders.addresses.map((h) => [h]), ["address"]).root as Hex;
-      calls.push(call(col.address, collectionAbi, "clearList"));
-      for (let i = 0; i < holders.addresses.length; i += LIST_BATCH) calls.push(call(col.address, collectionAbi, "publishList", [concat(holders.addresses.slice(i, i + LIST_BATCH))]));
+      // A long list takes several transactions. The new terms come last, so until then the old list keeps working.
+      const batches = pack([{ call: call(col.address, collectionAbi, "clearList"), gas: 200_000 }, ...listSteps(col.address, holders.addresses)]);
+      for (const [i, calls] of batches.entries()) if (!(await act({ title: `Publish the list, ${i + 1} of ${batches.length}`, calls }))) return;
     }
-    calls.push(call(col.address, collectionAbi, "setTerms", [termsOf(sale, root, col.terms)]));
-    if (await act({ title: "Change how it sells", calls, done: "The new terms are live." })) onDone();
+    if (await act({ title: "Change how it sells", calls: [call(col.address, collectionAbi, "setTerms", [termsOf(sale, root, col.terms)])], done: "The new terms are live." })) onDone();
   };
   const run = async (title: string, functionName: string, args: unknown[], done: string) => {
     if (await act({ title, calls: [call(col.address, collectionAbi, functionName, args)], done })) onDone();

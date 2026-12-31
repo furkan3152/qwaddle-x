@@ -4,6 +4,7 @@ pragma solidity 0.8.28;
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC2981} from "@openzeppelin/contracts/interfaces/IERC2981.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Art} from "../art/Art.sol";
 import {Collection} from "../nft/Collection.sol";
 import {Qwaddle} from "../Qwaddle.sol";
 
@@ -73,7 +74,7 @@ contract Market is ReentrancyGuard {
         listings[id] = Listing(collection, uint96(price), msg.sender, uint32(tokenId), uint40(block.timestamp), _moves(collection, tokenId));
         listingOf[collection][tokenId] = id;
         emit Listed(id, collection, tokenId, msg.sender, price);
-        qwaddle.record(Qwaddle.Kind.List, collection, tokenId, _unbroken(collection, tokenId), msg.sender, address(0), price);
+        qwaddle.record(Qwaddle.Kind.List, collection, tokenId, _history(collection, tokenId), msg.sender, address(0), price);
     }
 
     /// @notice Takes the caller's own listing off the market.
@@ -82,7 +83,7 @@ contract Market is ReentrancyGuard {
         if (l.seller != msg.sender) revert NotOwner();
         _close(id, l);
         emit Cancelled(id);
-        qwaddle.record(Qwaddle.Kind.Cancel, l.collection, l.tokenId, _unbroken(l.collection, l.tokenId), msg.sender, address(0), l.price);
+        qwaddle.record(Qwaddle.Kind.Cancel, l.collection, l.tokenId, _history(l.collection, l.tokenId), msg.sender, address(0), l.price);
     }
 
     /// @notice Buys listing `id` for `to`, normally the buyer's own Nest.
@@ -113,17 +114,42 @@ contract Market is ReentrancyGuard {
         _pay(l.seller, msg.value - fee - royalty);
         emit Sold(id, msg.sender, to, l.price, royalty, fee);
         qwaddle.record(
-            Qwaddle.Kind.Sale, l.collection, l.tokenId, _unbroken(l.collection, l.tokenId), l.seller, to, l.price
+            Qwaddle.Kind.Sale, l.collection, l.tokenId, _history(l.collection, l.tokenId), l.seller, to, l.price
         );
     }
 
     /// @notice True while the listing can be bought: not sold or cancelled, the NFT has not moved
-    ///         since (not even away and back), and the approval still stands.
+    ///         since (not even away and back), the approval still stands, and the seller is still
+    ///         quantum-safe, so a buyer never receives an NFT that breaks on its way.
     function isLive(uint256 id) public view returns (bool) {
         Listing memory l = listings[id];
         return l.seller != address(0) && block.timestamp < l.time + LISTING_TIME && listingOf[l.collection][l.tokenId] == id
             && _moves(l.collection, l.tokenId) == l.moves && IERC721(l.collection).ownerOf(l.tokenId) == l.seller
-            && _approved(l.collection, l.tokenId, l.seller);
+            && _approved(l.collection, l.tokenId, l.seller) && qwaddle.isQuantumSafe(l.seller);
+    }
+
+    struct Offer {
+        uint256 id;
+        uint32 tokenId;
+        uint96 price;
+        address seller;
+        uint40 time;
+    }
+
+    /// @notice What can be bought now among tokens `from`..`to` of a collection.
+    function liveIn(address collection, uint256 from, uint256 to) external view returns (Offer[] memory out) {
+        if (from > to) return out;
+        out = new Offer[](to + 1 - from);
+        uint256 n;
+        for (uint256 i = from; i <= to; ++i) {
+            uint256 id = listingOf[collection][i];
+            if (id == 0 || !isLive(id)) continue;
+            Listing memory l = listings[id];
+            out[n++] = Offer(id, l.tokenId, l.price, l.seller, l.time);
+        }
+        assembly ("memory-safe") {
+            mstore(out, n)
+        }
     }
 
     /// @notice Sends the caller the OKB that could not be delivered to it, to an address it chooses.
@@ -138,8 +164,8 @@ contract Market is ReentrancyGuard {
         return uint32(Collection(collection).moves(tokenId));
     }
 
-    function _unbroken(address collection, uint256 tokenId) private view returns (bool) {
-        return Collection(collection).isUnbroken(tokenId);
+    function _history(address collection, uint256 tokenId) private view returns (Art.History) {
+        return Collection(collection).historyOf(tokenId);
     }
 
     function _approved(address collection, uint256 tokenId, address owner) private view returns (bool) {

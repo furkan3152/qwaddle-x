@@ -4,10 +4,10 @@ import type { Address } from "viem";
 import { explain } from "../lib/chain";
 import { explorerAddress } from "../lib/config";
 import { book, cover, picture, tokenName, type Book } from "../lib/books";
-import type { Collection, Holder, Token } from "../lib/data";
+import type { Collection, History, Holder, Token } from "../lib/data";
 import { okbExact } from "../lib/money";
 import { useApp } from "../state";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { Tooltip } from "./Tooltip";
 
 export { okb, okbExact } from "../lib/money";
@@ -92,13 +92,17 @@ export function CollectionAvatar({ col, size = 44 }: { col: Address; size?: numb
   return <span className="cavatar" style={{ ["--size" as string]: `${size}px` }}><CollectionImg col={col} /></span>;
 }
 
-/** Whether the NFT was ever in the hands of an ordinary key. */
-export function HistoryMark({ unbroken, long }: { unbroken: boolean; long?: boolean }) {
+const HISTORY: Record<History, { word: string; cls: string; icon: IconName; text: string }> = {
+  unbroken: { word: "Unbroken", cls: "ok", icon: "shield", text: "Only Nests ever held or moved this NFT. Their code can never change, so the chain proves it." },
+  trusted: { word: "Trusted", cls: "trusted", icon: "shield", text: "One of X Layer's post-quantum accounts held or moved it. Its owner could replace that account's code, so this is not proven the way a Nest is." },
+  broken: { word: "Broken", cls: "broken", icon: "alert", text: "This NFT was in an account that an ordinary key controls." },
+};
+/** Who has ever been able to move the NFT. */
+export function HistoryMark({ history, long }: { history: History; long?: boolean }) {
+  const h = HISTORY[history];
   return (
-    <Tooltip content={unbroken ? "Every account that held this NFT was quantum-safe when it arrived and when it left." : "This NFT was in an account that an ordinary key controls."}>
-      <span className={`badge x-mark ${unbroken ? "ok" : "broken"}`}>
-        <Icon name={unbroken ? "shield" : "alert"} size="sm" /> {unbroken ? "Unbroken" : "Broken"}{long && " quantum history"}
-      </span>
+    <Tooltip content={h.text}>
+      <span className={`badge x-mark ${h.cls}`}><Icon name={h.icon} size="sm" /> {h.word}{long && " quantum history"}</span>
     </Tooltip>
   );
 }
@@ -120,17 +124,17 @@ export function Addr({ a, mine }: { a: Address; mine?: boolean }) {
   return link ? <a className="x-addr" href={link} target="_blank" rel="noreferrer noopener" title={a}>{body}</a> : <span title={a}>{body}</span>;
 }
 
-export function NftCard({ col, token, price, action, index }: { col: Pick<Collection, "address" | "name">; token: Token; price?: bigint | null; action?: ReactNode; index?: number }) {
+export function NftCard({ col, token, price, action, index }: { col: Pick<Collection, "address" | "name" | "isGenesis">; token: Token; price?: bigint | null; action?: ReactNode; index?: number }) {
   const own = tokenName(col.name, token.id, useBook(col.address) ?? undefined, token);
   return (
     <article className={`card ${index !== undefined ? "rise" : ""}`} style={index !== undefined ? { ["--i" as string]: Math.min(index, 12) } : undefined}>
       <a className="card-link" href={`#${itemLink(col.address, token.id)}`}>
         <div className="media">
           <TokenImg col={col.address} token={token} />
-          {!token.unbroken && <div className="corner"><span className="badge x-mark broken">Broken</span></div>}
+          {token.history !== "unbroken" && <div className="corner"><span className={`badge x-mark ${HISTORY[token.history].cls}`}>{HISTORY[token.history].word}</span></div>}
         </div>
         <div className="meta">
-          <div className="nm"><span>{own === `${col.name} #${token.id}` ? <>#{token.id} <small className="faint">{col.name}</small></> : own}</span></div>
+          <div className="nm"><span>{own === `${col.name} #${token.id}` ? `#${token.id}` : own} <small className={col.isGenesis ? "x-by" : "faint"}>{col.name}{col.isGenesis && " ✓"}</small></span></div>
           {price === undefined ? null : price === null ? <div className="pr na">Not listed</div> : <div className="pr">{okbExact(price)}<small>OKB</small></div>}
         </div>
       </a>

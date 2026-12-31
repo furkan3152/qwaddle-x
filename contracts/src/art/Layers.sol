@@ -116,7 +116,7 @@ contract Layers is Art {
             attrs = abi.encodePacked(attrs, '{"trait_type":"', cat.name, '","value":"', cat.traits[idx[c]].name, '"},');
         }
         return renderer.json(
-            string.concat(t.collection, " #", t.id.toString()), t.description, _picture(collection, idx), bytes.concat(attrs, _history(t.unbroken))
+            string.concat(t.collection, " #", t.id.toString()), t.description, _picture(collection, idx), bytes.concat(attrs, _history(t.history))
         );
     }
 

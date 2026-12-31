@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {NestFactory} from "./pq/NestFactory.sol";
+import {Art} from "./art/Art.sol";
 import {Collection} from "./nft/Collection.sol";
 import {Market} from "./market/Market.sol";
 import {IAccountRegistry, IEoaPolicy, XLayerAccounts} from "./pq/XLayerAccounts.sol";
@@ -29,7 +30,7 @@ contract Qwaddle is XLayerAccounts {
         uint40 time;
         address collection;
         uint32 tokenId;
-        bool unbroken;
+        Art.History history;
         address from;
         uint96 price;
         address to;
@@ -80,7 +81,8 @@ contract Qwaddle is XLayerAccounts {
     // -------------------------------------------------------- who is safe
 
     /// @notice True for a Nest, an official X Layer post-quantum account, or an ordinary wallet that
-    ///         switched its old key off. The last two can change, so this is asked every time.
+    ///         switched its old key off. The last two can change, so this is asked every time, and
+    ///         they are not proven the way a Nest is: see XLayerAccounts.
     function isQuantumSafe(address who) public view returns (bool) {
         return nests.isNest(who) || isOfficialAccount(who) || hasUpgradedWallet(who);
     }
@@ -122,7 +124,7 @@ contract Qwaddle is XLayerAccounts {
     // ----------------------------------------------------------- activity
 
     /// @dev Written by our collections and the market as part of the action itself.
-    function record(Kind kind, address collection, uint256 tokenId, bool unbroken, address from, address to, uint256 price)
+    function record(Kind kind, address collection, uint256 tokenId, Art.History history, address from, address to, uint256 price)
         external
     {
         if (!isCollection[msg.sender] && msg.sender != address(market)) revert NotWriter();
@@ -132,7 +134,7 @@ contract Qwaddle is XLayerAccounts {
                 time: uint40(block.timestamp),
                 collection: collection,
                 tokenId: uint32(tokenId),
-                unbroken: unbroken,
+                history: history,
                 from: from,
                 price: uint96(price),
                 to: to,

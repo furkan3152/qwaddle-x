@@ -4,7 +4,7 @@
  */
 import { toHex, type Hex } from "viem";
 
-/** Contract code holds 24 KB; an image may use up to eight pieces of it. */
+/** Contract code holds 24 KB; an image may use up to five pieces of it. */
 export const PART = 24_000;
 export const QUALITY = {
   small: { label: "Small", bytes: PART, side: 640, hint: "Up to 24 KB each. Good for most art." },
@@ -13,7 +13,7 @@ export const QUALITY = {
 export type Quality = keyof typeof QUALITY;
 export const MAX_PIECES = 10_000;
 /** A moving GIF cannot be made smaller here, so it goes in as it is or not at all. */
-const MAX_GIF = 8 * PART;
+const MAX_GIF = 5 * PART;
 
 export interface PieceDraft {
   id: string;

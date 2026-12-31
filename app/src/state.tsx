@@ -25,6 +25,8 @@ interface Doing {
   done?: string;
   /** Act as this wallet instead: one that X Layer counts as post-quantum, holding the NFT itself. */
   as?: Address;
+  /** Sign with exactly this Nest nonce, so a step that already happened is refused, not repeated. */
+  nonce?: bigint;
 }
 /** A confirmed action, and how long this device took to sign it. */
 export type Done = TransactionReceipt & { signedIn?: number };
@@ -196,7 +198,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return receipt;
   }, [finish, refresh]);
 
-  const act = useCallback(async ({ title, calls, done, as }: Doing): Promise<Done | null> => {
+  const act = useCallback(async ({ title, calls, done, as, nonce }: Doing): Promise<Done | null> => {
     let id = 0;
     try {
       if (as) {
@@ -219,7 +221,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setBusy(title);
       const batch = typeof calls === "function" ? await calls(me.saved.nest) : calls;
       const value = batch.reduce((s, c) => s + c.value, 0n);
-      const { tx, signedIn } = await prepare(me.saved, me.pk, batch);
+      const { tx, signedIn } = await prepare(me.saved, me.pk, batch, nonce);
       const sent = (hash: Hex, ms = signedIn) => follow(id, hash, done).then((r) => ({ ...r, signedIn: ms }));
       patch(id, { step: 1, detail: "Signed. Sending it to X Layer" });
 
@@ -231,19 +233,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
         refused = free.refused;
       }
       // 2. The Nest pays from its own OKB, still without any wallet.
+      let missing = 0n;
       const [balance, payer] = await Promise.all([reader.getBalance({ address: me.saved.nest }), gasPayer()]);
       if (payer && balance > value) {
-        const own = await prepareSelfPaid(me.saved, me.pk, batch, payer);
-        if (balance >= value + own.fee) {
+        const own = await prepareSelfPaid(me.saved, me.pk, batch, payer, nonce);
+        missing = value + own.fee > balance ? value + own.fee - balance : 0n;
+        if (!missing) {
+          patch(id, { detail: `Your Nest pays the gas itself: ${okb(own.fee, 6)} OKB` });
           const r = await sponsor(own.tx);
           if ("hash" in r) return await sent(r.hash, own.signedIn);
           refused = r.refused || refused;
         }
       }
+      if (balance <= value) missing = value - balance;
       // 3. An ordinary wallet pays. It cannot change what was signed.
       patch(id, { detail: [refused, "Your wallet pays the gas. It cannot change what you signed."].filter(Boolean).join(" ") });
       const w = await connectWallet();
-      if (!w) throw new Error(value > 0n ? `Nothing was sent. Your Nest needs about ${okb(value > balance ? value - balance : value, 5)} OKB more, or a wallet that pays.` : "Nothing was sent. Your Nest is safe; try again in a while, or with a wallet that pays the gas.");
+      if (!w) throw new Error(missing > 0n ? `Nothing was sent. Your Nest needs about ${okb(missing, 6)} OKB more, or a wallet that pays.` : "Nothing was sent. Your Nest is safe; try again in a while, or with a wallet that pays the gas.");
       return await sent(await sendFrom(w, { ...tx, value: value > balance ? value - balance : 0n }));
     } catch (e) {
       const detail = explain(e);

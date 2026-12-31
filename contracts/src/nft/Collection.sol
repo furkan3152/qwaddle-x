@@ -20,9 +20,10 @@ import {Text} from "../art/Text.sol";
  * Gallery keeps finished images on chain, Remote points to metadata that already lives on IPFS.
  * Once the collection is sealed its art cannot change.
  *
- * Every token carries its quantum history. It starts Unbroken; if an account or an operator that
- * an ordinary key can control ever holds or moves it, it becomes Broken for good. An ordinary
- * ERC-721 otherwise: owners may send it anywhere, and that choice is what the mark records.
+ * Every token carries its quantum history. Unbroken: only Nests ever held or moved it. Trusted: one
+ * of X Layer's own post-quantum accounts did too. Broken: something an ordinary key can control did.
+ * It only ever gets worse. An ordinary ERC-721 otherwise: owners may send it anywhere, and that
+ * choice is what the mark records.
  */
 contract Collection is ERC721, IERC2981 {
     struct Config {
@@ -44,7 +45,7 @@ contract Collection is ERC721, IERC2981 {
     struct Terms {
         bytes32 passRoot; // Merkle root of the addresses that hold a mint pass
         uint40 passStart;
-        uint40 badgeStart; // PQSBT holders, official post-quantum accounts and upgraded wallets
+        uint40 badgeStart; // for PQSBT holders
         uint40 publicStart;
         uint32 perAccount;
         uint96 earlyPrice; // for everyone who comes through one of the first two doors
@@ -53,9 +54,10 @@ contract Collection is ERC721, IERC2981 {
 
     /**
      * A mint pass belongs to an ordinary address: a token holder in a snapshot, the one-time
-     * key inside an invite code, or a wallet holding X Layer's PQSBT (no proof needed). That
+     * key inside an invite code, or an account holding X Layer's PQSBT (no proof needed). That
      * address signs which account may use it, so a pass seen in the mempool is useless to
-     * anyone else, and the signature can do nothing but let that account mint.
+     * anyone else, and the signature can do nothing but let that account mint. A post-quantum
+     * account that holds the pass itself signs nothing. Each pass works once.
      */
     struct Pass {
         address holder;
@@ -100,14 +102,14 @@ contract Collection is ERC721, IERC2981 {
     mapping(address => bool) public passUsed;
     mapping(uint256 => uint256) private _drawBlock;
     mapping(uint256 => bytes32) private _seed;
-    mapping(uint256 => bool) private _broken;
+    mapping(uint256 => Art.History) private _worst;
     uint256 private _slots; // copies of art to hand out, fixed at the seal
     mapping(uint256 => uint256) private _slot; // of a token, plus one
     mapping(uint256 => uint256) private _swapped; // the part of the deck that has moved, plus one
     /// How many times a token has changed hands. The market uses it to retire old listings.
     mapping(uint256 => uint256) public moves;
 
-    event Broken(uint256 indexed tokenId, address indexed to);
+    event HistoryChanged(uint256 indexed tokenId, address indexed by, Art.History history);
     event Revealed(uint256 indexed tokenId, bytes32 seed);
     event Sealed();
     event TermsChanged(Terms terms);
@@ -192,11 +194,13 @@ contract Collection is ERC721, IERC2981 {
     }
 
     /// @notice Ends the mint early or makes it smaller. The supply can never grow. Whatever does not
-    ///         fit any more is taken from the creator's own reserve.
+    ///         fit any more is taken from the creator's own reserve, which stays within one in ten
+    ///         of the new supply unless more was already minted.
     function reduceSupply(uint32 newMax) external onlyCreator {
         if (!isSealed || newMax >= maxSupply || newMax < totalMinted || newMax == 0) revert BadConfig();
         uint32 room = newMax - totalMinted;
         if (reserve - reserveMinted > room) reserve = reserveMinted + room;
+        if (reserve > newMax / 10) reserve = reserveMinted > newMax / 10 ? reserveMinted : newMax / 10;
         maxSupply = newMax;
         emit SupplyReduced(newMax);
     }
@@ -254,10 +258,8 @@ contract Collection is ERC721, IERC2981 {
     function _enter(Pass calldata pass) private returns (uint256 price) {
         Terms memory t = terms;
         if (pass.holder == address(0)) {
-            if (_open(t.publicStart)) return t.publicPrice;
-            // Official post-quantum accounts and upgraded wallets are guests of the badge door themselves.
-            if (_open(t.badgeStart) && !qwaddle.nests().isNest(msg.sender)) return t.earlyPrice;
-            revert NotOpen();
+            if (!_open(t.publicStart)) revert NotOpen();
+            return t.publicPrice;
         }
         bytes32 leaf = keccak256(bytes.concat(keccak256(abi.encode(pass.holder))));
         bool listed = _open(t.passStart) && MerkleProof.verifyCalldata(pass.proof, t.passRoot, leaf);
@@ -283,13 +285,15 @@ contract Collection is ERC721, IERC2981 {
 
     function _mintTo(address to, uint256 quantity, uint256 unitPrice) private {
         if (!isSealed) revert NotSealed();
-        if (!qwaddle.isQuantumSafe(to)) revert NotQuantumSafe();
+        Art.History h = _standing(to);
+        if (h == Art.History.Broken) revert NotQuantumSafe();
         _settle(2);
         uint256 id = totalMinted;
         for (uint256 i = 0; i < quantity; ++i) {
             _drawBlock[++id] = block.number + 1;
             _mint(to, id);
-            qwaddle.record(Qwaddle.Kind.Mint, address(this), id, true, address(0), to, unitPrice);
+            if (h != Art.History.Unbroken) _worst[id] = h;
+            qwaddle.record(Qwaddle.Kind.Mint, address(this), id, h, address(0), to, unitPrice);
         }
         totalMinted = uint32(id);
     }
@@ -302,8 +306,8 @@ contract Collection is ERC721, IERC2981 {
     }
 
     /// Art comes from the hash of the block after the mint, so no minter can know it in
-    /// time to back out. (X Layer's sequencer, which builds that block, is the exception.) If a token waits past the hash window, all
-    /// waiting tokens draw again from the next block.
+    /// time to back out. (X Layer's sequencer, which builds that block, is the exception.) If a token
+    /// waits past the hash window, all waiting tokens draw again from the next block.
     function _settle(uint256 max) private {
         uint256 id = revealed;
         uint256 last = totalMinted;
@@ -351,9 +355,10 @@ contract Collection is ERC721, IERC2981 {
 
     // ------------------------------------------------------ quantum history
 
-    /// @notice True while every account that ever held the token was quantum-safe at the time.
-    function isUnbroken(uint256 tokenId) public view returns (bool) {
-        return !_broken[tokenId] && qwaddle.isQuantumSafe(_requireOwned(tokenId));
+    /// @notice The worst account that ever held or moved the token, its holder now included.
+    function historyOf(uint256 tokenId) public view returns (Art.History) {
+        address holder = _requireOwned(tokenId);
+        return _worst[tokenId] == Art.History.Broken ? Art.History.Broken : _worse(_worst[tokenId], _standing(holder));
     }
 
     function _update(address to, uint256 tokenId, address auth) internal override returns (address from) {
@@ -364,28 +369,34 @@ contract Collection is ERC721, IERC2981 {
         // Three parties count: who gives, who receives, and who presses the button. The giver may be
         // an upgraded wallet that switched its old key back on, and an approved operator may be an
         // ordinary wallet. The market only acts on a listing its quantum-safe seller made.
-        bool safe = _safe(to) && _safe(from) && (msg.sender == from || msg.sender == address(qwaddle.market()) || _safe(msg.sender));
-        if (!safe && !_broken[tokenId]) _breakHistory(tokenId, to);
+        address market = address(qwaddle.market());
+        Art.History h = _worst[tokenId];
+        if (h != Art.History.Broken) h = _worse(h, _worse(_standing(to), _standing(from)));
+        if (h != Art.History.Broken && msg.sender != from && msg.sender != market) h = _worse(h, _standing(msg.sender));
+        _note(tokenId, to, h);
         // The market writes its own entry for a sale.
-        if (msg.sender != address(qwaddle.market())) {
-            qwaddle.record(Qwaddle.Kind.Transfer, address(this), tokenId, !_broken[tokenId], from, to, 0);
-        }
+        if (msg.sender != market) qwaddle.record(Qwaddle.Kind.Transfer, address(this), tokenId, h, from, to, 0);
     }
 
     /// @notice Anyone may report a token whose holder is not quantum-safe right now, for example an
     ///         upgraded wallet that switched its old key back on.
     function report(uint256 tokenId) external {
-        address holder = _requireOwned(tokenId);
-        if (!_broken[tokenId] && !qwaddle.isQuantumSafe(holder)) _breakHistory(tokenId, holder);
+        _note(tokenId, _requireOwned(tokenId), historyOf(tokenId));
     }
 
-    function _safe(address who) private view returns (bool) {
-        return qwaddle.isQuantumSafe(who);
+    function _standing(address who) private view returns (Art.History) {
+        if (qwaddle.nests().isNest(who)) return Art.History.Unbroken;
+        return qwaddle.isQuantumSafe(who) ? Art.History.Trusted : Art.History.Broken;
     }
 
-    function _breakHistory(uint256 tokenId, address holder) private {
-        _broken[tokenId] = true;
-        emit Broken(tokenId, holder);
+    function _worse(Art.History a, Art.History b) private pure returns (Art.History) {
+        return a > b ? a : b;
+    }
+
+    function _note(uint256 tokenId, address by, Art.History h) private {
+        if (_worst[tokenId] == h) return;
+        _worst[tokenId] = h;
+        emit HistoryChanged(tokenId, by, h);
     }
 
     // ---------------------------------------------------------------- views
@@ -401,7 +412,7 @@ contract Collection is ERC721, IERC2981 {
     struct Token {
         address owner;
         uint32 moves;
-        bool unbroken;
+        Art.History history; // as last written; historyOf also asks the holder again
         bytes32 seed; // 0 while the art waits for its block
         uint32 slot; // Gallery and Remote: which copy it was dealt, plus one
     }
@@ -412,22 +423,17 @@ contract Collection is ERC721, IERC2981 {
         if (from == 0 || from > to) return out;
         out = new Token[](to + 1 - from);
         for (uint256 i = from; i <= to; ++i) {
-            bool unbroken;
-            // If X Layer's own contracts stop answering, show the token as not proven, not an error.
-            try this.isUnbroken(i) returns (bool u) {
-                unbroken = u;
-            } catch {}
-            out[i - from] = Token(_ownerOf(i), uint32(moves[i]), unbroken, _seed[i], uint32(_slot[i]));
+            out[i - from] = Token(_ownerOf(i), uint32(moves[i]), _worst[i], _seed[i], uint32(_slot[i]));
         }
     }
 
     /// @notice Reverts while the token waits for its block.
     function tokenURI(uint256 tokenId) public view override returns (string memory) {
-        bool unbroken = isUnbroken(tokenId);
+        Art.History h = historyOf(tokenId);
         bytes32 seed = _seed[tokenId];
         if (seed == 0) revert NotRevealed();
         uint256 slot = art == layers ? 0 : _slot[tokenId] - 1;
-        return art.tokenURI(address(this), Art.Token(_name, description, tokenId, seed, slot, unbroken));
+        return art.tokenURI(address(this), Art.Token(_name, description, tokenId, seed, slot, h));
     }
 
     /// @notice Collection metadata.

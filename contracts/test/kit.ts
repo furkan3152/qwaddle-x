@@ -16,6 +16,8 @@ export const recoveryKey = (n: number) => {
 };
 export const mainKey = (n: number): MainKey => mainKeyFrom(secret(n));
 
+/** What Collection.historyOf answers. */
+export const [UNBROKEN, TRUSTED, BROKEN] = [0, 1, 2] as const;
 export const NO_PASS = { holder: zeroAddress, proof: [], signature: "0x" } as { holder: Address; proof: Hex[]; signature: Hex };
 
 /** 4 tiny categories are enough: each layer is one flat colour. */

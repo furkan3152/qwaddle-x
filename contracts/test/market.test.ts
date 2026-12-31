@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { encodeFunctionData, parseEther, zeroHash } from "viem";
-import { mainKey, NO_PASS, recoveryKey, world } from "./kit.ts";
+import { BROKEN, NO_PASS, TRUSTED, UNBROKEN, mainKey, recoveryKey, world } from "./kit.ts";
 
 describe("Minting", () => {
   it("only a quantum-safe account can mint or launch", async () => {
@@ -13,12 +13,12 @@ describe("Minting", () => {
     await w.viem.assertions.revertWithCustomError(w.hub.write.createCollection([cfg]), w.hub, "NotQuantumSafe");
   });
 
-  it("a wallet that switched off its old key mints like any other", async () => {
+  it("a wallet that switched off its old key mints too, marked Trusted", async () => {
     const w = await world();
     const c = await w.launch(await w.openNest(1));
     await w.upgrade(w.alice.account.address, true);
     await c.write.mint([1n, NO_PASS], { account: w.alice.account });
-    assert.equal(await c.read.isUnbroken([1n]), true);
+    assert.equal(await c.read.historyOf([1n]), TRUSTED);
   });
 
   it("splits mint income between the creator and Qwaddle's own Nest", async () => {
@@ -61,7 +61,7 @@ describe("Minting", () => {
     await w.viem.assertions.revertWithCustomError(m.run([w.call(c, "mint", [1n, forged])]), c, "BadPass");
   });
 
-  it("lets badge holders and upgraded wallets in early", async () => {
+  it("lets each badge in early once", async () => {
     const w = await world();
     const c = await w.launch(await w.openNest(1), { schedule: { passRoot: zeroHash, passStart: 0, badgeStart: 1, publicStart: 0 } });
     const [n, m] = [await w.openNest(2), await w.openNest(3)];
@@ -73,8 +73,6 @@ describe("Minting", () => {
     await w.viem.assertions.revertWithCustomError(n.run([w.call(c, "mint", [1n, await badge(other, n.address)])]), c, "BadPass");
     await n.run([w.call(c, "mint", [1n, await badge(holder, n.address)])]);
     await w.viem.assertions.revertWithCustomError(m.run([w.call(c, "mint", [1n, await badge(holder, m.address)])]), c, "BadPass");
-    await w.upgrade(w.alice.account.address, true);
-    await c.write.mint([1n, NO_PASS], { account: w.alice.account });
   });
 
   it("counts an upgraded wallet even though it carries EIP-7702 code, and stops if it switches back", async () => {
@@ -142,12 +140,12 @@ describe("Quantum history", () => {
     const [a, b] = [await w.openNest(2), await w.openNest(3)];
     await a.run([w.call(c, "mint", [1n, NO_PASS])]);
     await a.run([w.call(c, "transferFrom", [a.address, b.address, 1n])]);
-    assert.equal(await c.read.isUnbroken([1n]), true);
+    assert.equal(await c.read.historyOf([1n]), UNBROKEN);
     assert.equal(await c.read.moves([1n]), 1n);
     await b.run([w.call(c, "transferFrom", [b.address, w.alice.account.address, 1n])]);
-    assert.equal(await c.read.isUnbroken([1n]), false);
+    assert.equal(await c.read.historyOf([1n]), BROKEN);
     await c.write.transferFrom([w.alice.account.address, a.address, 1n], { account: w.alice.account });
-    assert.equal(await c.read.isUnbroken([1n]), false);
+    assert.equal(await c.read.historyOf([1n]), BROKEN);
   });
 });
 
@@ -172,7 +170,7 @@ describe("Market", () => {
     assert.equal(await w.pub.getBalance({ address: seller.address }), parseEther("1.88")); // 5% royalty, 1% fee
     assert.equal((await w.pub.getBalance({ address: w.bob.account.address })) - bob, parseEther("0.1"));
     assert.equal(await w.pub.getBalance({ address: w.treasury }), parseEther("0.02"));
-    assert.equal(await c.read.isUnbroken([1n]), true);
+    assert.equal(await c.read.historyOf([1n]), UNBROKEN);
     assert.equal(await w.hub.read.sales(), 1n);
     assert.equal(await w.hub.read.volume(), parseEther("2"));
     await w.viem.assertions.revertWithCustomError(
@@ -185,7 +183,7 @@ describe("Market", () => {
     const at = await w.nests.read.nestOf([mainKey(4).id, recoveryKey(4).id]);
     await w.market.write.buyIntoNewNest([1n, mainKey(4).id, recoveryKey(4).id], { account: w.alice.account, value: 5n });
     assert.equal(await c.read.ownerOf([1n]), at);
-    assert.equal(await c.read.isUnbroken([1n]), true);
+    assert.equal(await c.read.historyOf([1n]), UNBROKEN);
   });
 
   it("refuses ordinary sellers, wrong payments and listings of moved NFTs", async () => {
@@ -213,7 +211,7 @@ describe("Market", () => {
   it("nobody but our contracts can write the activity log", async () => {
     const { w, c } = await setup();
     await w.viem.assertions.revertWithCustomError(
-      w.hub.write.record([4, c.address, 1n, true, c.address, c.address, 1n]), w.hub, "NotWriter");
+      w.hub.write.record([4, c.address, 1n, 0, c.address, c.address, 1n]), w.hub, "NotWriter");
     const log = await w.hub.read.activity([0n, 10n]);
     assert.equal(log.length, 1);
     assert.equal(log[0].kind, 0);

@@ -59,6 +59,7 @@ export async function passFromWallet(col: Collection, nest: Address, wallet: Wal
   const proof = await proofFor(col, wallet.address);
   if (!proof && !wallet.badge) throw new Error("This wallet is not on the list and has no PQSBT");
   if (await used(col.address, wallet.address)) throw new Error("This wallet already used its place");
+  if (nest === wallet.address) return { holder: wallet.address, proof: proof ?? [], signature: "0x" }; // it mints for itself
   const client = createWalletClient({ account: wallet.address, transport: custom(wallet.provider) });
   const signature = await client.signMessage({ message: { raw: passMessage(CHAIN_ID, col.address, nest) } });
   return { holder: wallet.address, proof: proof ?? [], signature };

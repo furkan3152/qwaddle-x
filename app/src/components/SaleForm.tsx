@@ -31,7 +31,7 @@ export function SaleForm({ sale: s, onChange, holders, hasList }: { sale: Sale; 
           )}
         </Field>
       )}
-      <Checkbox checked={s.badge} onChange={(badge) => set({ badge })}>Holders of X Layer's PQSBT and post-quantum OKX accounts</Checkbox>
+      <Checkbox checked={s.badge} onChange={(badge) => set({ badge })}>Holders of X Layer's post-quantum badge (PQSBT)</Checkbox>
       {early && (
         <div className="x-two">
           <Field label="Price for these groups">{(id) => <PriceInput id={id} value={s.earlyPrice} onChange={(e) => set({ earlyPrice: e.target.value })} />}</Field>

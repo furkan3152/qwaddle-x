@@ -8,7 +8,8 @@ import { MintBox } from "../components/MintBox";
 import { Badge, EmptyState, Seg, Skeleton, Stat } from "../components/parts";
 import { ButtonLink } from "../components/Button";
 import { allTraits, tokenTraits } from "../lib/books";
-import { activity, collection, holderKind, listings, same, tokens } from "../lib/data";
+import { linkError } from "../lib/studio";
+import { activity, collection, holderKind, listingsIn, same, tokens } from "../lib/data";
 import { useApp } from "../state";
 
 const PAGE = 48;
@@ -18,8 +19,8 @@ export function CollectionPage({ address }: { address: Address }) {
   const { data, error, retry } = useLoad(async () => {
     const col = await collection(address);
     if (!col) return { col: null };
-    const [all, live, acts, creator] = await Promise.all([tokens(col), listings(), activity(0, 200), holderKind(col.creator)]);
-    return { col, all, live: live.filter((l) => same(l.collection, address)), acts: acts.filter((a) => same(a.collection, address)).slice(0, 30), creator };
+    const [all, live, acts, creator] = await Promise.all([tokens(col), listingsIn(col), activity(0, 200), holderKind(col.creator)]);
+    return { col, all, live, acts: acts.filter((a) => same(a.collection, address)).slice(0, 30), creator };
   }, [address], 20_000);
   const book = useBook(address);
   const [tab, setTab] = useState<"items" | "activity">("items");
@@ -56,7 +57,7 @@ export function CollectionPage({ address }: { address: Address }) {
     );
   }
   const owners = data?.all ? new Set(data.all.map((t) => t.owner.toLowerCase())).size : 0;
-  const unbroken = data?.all?.filter((t) => t.unbroken).length ?? 0;
+  const unbroken = data?.all?.filter((t) => t.history === "unbroken").length ?? 0;
   const floor = data?.live?.length ? data.live.reduce((m, l) => (l.price < m ? l.price : m), data.live[0]!.price) : null;
   return (
     <div className="page x-col">
@@ -69,7 +70,7 @@ export function CollectionPage({ address }: { address: Address }) {
             {col?.isGenesis && <Badge tone="gold">By Qwaddle</Badge>}
           </div>
           {col && <p className="muted x-col-desc">{col.description}</p>}
-          {col?.link && <p className="small"><a className="link" href={col.link} target="_blank" rel="noreferrer noopener nofollow">{col.link.replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "")}</a></p>}
+          {col?.link && !linkError(col.link) && <p className="small"><a className="link" href={col.link} target="_blank" rel="noreferrer noopener nofollow">{new URL(col.link).hostname.replace(/^www\./, "")}</a></p>}
           {col && <p className="small row wrap-row">By <Addr a={col.creator} mine={same(col.creator, saved?.nest)} /> <HolderMark kind={data?.creator} /></p>}
           <div className="x-stats panel">
             <Stat label="Floor" value={floor === null ? "—" : okb(floor)} unit={floor === null ? undefined : "OKB"} size="sm" />
@@ -107,7 +108,7 @@ export function CollectionPage({ address }: { address: Address }) {
       ) : (
         <EmptyState compact title={data.all.length ? "Nothing matches" : "No one has minted yet"} />
       )}
-      {!!data?.all?.length && unbroken < data.all.length && <p className="hint x-foot"><HistoryMark unbroken={false} /> marks an NFT that once left quantum-safe hands.</p>}
+      {!!data?.all?.length && unbroken < data.all.length && <p className="hint x-foot"><HistoryMark history="broken" /> was once in the hands of an ordinary key. <HistoryMark history="trusted" /> was in one of X Layer's own post-quantum accounts.</p>}
     </div>
   );
 }

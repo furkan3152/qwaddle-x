@@ -11,7 +11,7 @@ import { Modal } from "../components/Overlay";
 import { Callout, CopyAddress, EmptyState, Kicker, SectionHead, Skeleton, Stat } from "../components/parts";
 import { Qelvin } from "../components/Qelvin";
 import { CHAIN_ID } from "../lib/config";
-import { collections, listings, same, tokens } from "../lib/data";
+import { collectionsOf, listingsIn, same, tokens } from "../lib/data";
 import { ethInputError, parseEthInput } from "../lib/ethText";
 import { createPasskey, mainIdOf, newRecoveryCode, NoPrf, passkeysLikely, recoveryIdOf, recoverySecret, signRecoveryWith, type SavedNest, save, usePasskey, unlockWith, randomSecret, lockInBox } from "../lib/keys";
 import { call } from "../lib/nest";
@@ -22,8 +22,9 @@ export function NestPage() {
   const { saved, nest, unlocked, setDialog, lockNest, forgetNest, act, busy } = useApp();
   const { data, error, retry } = useLoad(async () => {
     if (!saved) return null;
-    const [cols, live] = await Promise.all([collections(), listings()]);
+    const cols = await collectionsOf(saved.nest);
     const mine = (await Promise.all(cols.map(async (col) => (await tokens(col)).filter((t) => same(t.owner, saved.nest)).map((token) => ({ col, token }))))).flat();
+    const live = (await Promise.all(cols.map(listingsIn))).flat();
     return { mine, live };
   }, [saved?.nest], 30_000);
   const [modal, setModal] = useState<"out" | "code" | null>(null);
@@ -163,7 +164,7 @@ function Recover() {
         main = randomSecret();
         how = { how: "password", box: await lockInBox(main, password) };
       } else {
-        const made = await createPasskey(id, `Qwaddle Nest ${at.slice(0, 8)}`);
+        const made = await createPasskey(id, `Qwaddle Nest ${at.slice(0, 8)}`, at);
         main = made.secret;
         how = { how: "passkey", credential: made.credential };
       }

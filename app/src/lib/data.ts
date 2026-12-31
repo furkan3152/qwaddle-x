@@ -32,11 +32,17 @@ export interface Terms {
   earlyPrice: bigint;
   publicPrice: bigint;
 }
+/** Who has ever been able to move it: only Nests, X Layer's post-quantum accounts too, or an ordinary key. */
+export type History = "unbroken" | "trusted" | "broken";
+const HISTORY: History[] = ["unbroken", "trusted", "broken"];
+export const historyOf = async (address: Address, id: number): Promise<History> =>
+  HISTORY[await reader.readContract({ address, abi: collectionAbi, functionName: "historyOf", args: [BigInt(id)] })]!;
+
 export interface Token {
   id: number;
   owner: Address;
   moves: number;
-  unbroken: boolean;
+  history: History;
   seed: Hex | null;
   /** Which copy of finished art it was dealt, from 1; 0 for pixel layers. */
   slot: number;
@@ -56,7 +62,7 @@ export interface Activity {
   time: number;
   collection: Address;
   tokenId: number;
-  unbroken: boolean;
+  history: History;
   from: Address;
   to: Address;
   price: bigint;
@@ -88,12 +94,50 @@ export async function collection(address: Address): Promise<Collection | null> {
   };
 }
 
-export async function collections(limit = 60): Promise<Collection[]> {
-  const d = await getDeployment();
-  const list = await reader.readContract({ address: d.qwaddle, abi: qwaddleAbi, functionName: "collections", args: [0n, BigInt(limit)] });
-  for (const a of list) SEEN.add(a.toLowerCase());
-  const all = (await Promise.all(list.filter((a) => !HIDDEN.has(a.toLowerCase())).map(collection))).filter((c): c is Collection => !!c && c.isSealed);
-  return all.sort((a, b) => Number(b.isGenesis) - Number(a.isGenesis));
+/** Addresses of collections, newest first, a page at a time and without the hidden ones. */
+async function* addresses(most: number) {
+  const { qwaddle } = await getDeployment();
+  for (let at = 0; at < most; at += 100) {
+    const list = await reader.readContract({ address: qwaddle, abi: qwaddleAbi, functionName: "collections", args: [BigInt(at), 100n] });
+    for (const a of list) SEEN.add(a.toLowerCase());
+    if (list.length) yield list.filter((a) => !HIDDEN.has(a.toLowerCase()));
+    if (list.length < 100) return;
+  }
+}
+const ask = (address: Address, functionName: "isSealed" | "creator") => reader.readContract({ address, abi: collectionAbi, functionName } as never) as Promise<unknown>;
+
+/** Genesis, then the newest finished ones. Empty collections cost little to make, so they are passed over, not counted. */
+export async function collections(want = 40): Promise<Collection[]> {
+  const { genesis } = await getDeployment();
+  const found: Address[] = genesis ? [genesis] : [];
+  for await (const page of addresses(1000)) {
+    const done = await Promise.all(page.map((a) => ask(a, "isSealed")));
+    found.push(...page.filter((a, i) => done[i] && !same(a, genesis)));
+    if (found.length >= want) break;
+  }
+  return (await Promise.all(found.slice(0, want).map(collection))).filter((c): c is Collection => !!c);
+}
+
+/** Every collection in which this account holds something. */
+export async function collectionsOf(who: Address): Promise<Collection[]> {
+  const mine: Address[] = [];
+  for await (const page of addresses(5000)) {
+    const held = await Promise.all(page.map((address) => reader.readContract({ address, abi: collectionAbi, functionName: "balanceOf", args: [who] })));
+    mine.push(...page.filter((_, i) => held[i]! > 0n));
+  }
+  return (await Promise.all(mine.map(collection))).filter((c): c is Collection => !!c);
+}
+
+/** A collection this creator began under this name and has not finished, if the page closed too early to note its address. */
+export async function unfinished(creator: Address, name: string): Promise<Address | null> {
+  for await (const page of addresses(100)) {
+    for (const a of page) {
+      if (await ask(a, "isSealed")) continue;
+      const c = same((await ask(a, "creator")) as Address, creator) ? await collection(a) : null;
+      if (c?.name === name) return a;
+    }
+  }
+  return null;
 }
 
 const PAGE = 500;
@@ -103,7 +147,7 @@ export async function tokens(col: Pick<Collection, "address" | "totalMinted">, f
   for (let a = from; a <= to; a += PAGE) {
     pages.push(
       reader.readContract({ address: col.address, abi: collectionAbi, functionName: "tokens", args: [BigInt(a), BigInt(Math.min(to, a + PAGE - 1))] })
-        .then((rows) => rows.map((t, i) => ({ id: a + i, owner: t.owner, moves: t.moves, unbroken: t.unbroken, seed: t.seed === zeroHash ? null : t.seed, slot: t.slot }))),
+        .then((rows) => rows.map((t, i) => ({ id: a + i, owner: t.owner, moves: t.moves, history: HISTORY[t.history]!, seed: t.seed === zeroHash ? null : t.seed, slot: t.slot }))),
     );
   }
   return (await Promise.all(pages)).flat();
@@ -111,21 +155,30 @@ export async function tokens(col: Pick<Collection, "address" | "totalMinted">, f
 
 // -------------------------------------------------------------- listings
 
-/** Live listings, newest first. Old ones are skipped by the contract's own isLive. */
-export async function listings(max = 400): Promise<Listing[]> {
+/** The newest live listings. Ones that are over are passed over, so relisting one NFT hides no other. */
+export async function listings(want: number): Promise<Listing[]> {
   const { market } = await getDeployment();
   const m = { address: market, abi: marketAbi } as const;
   const n = Number(await reader.readContract({ ...m, functionName: "listingCount" }));
-  const ids = Array.from({ length: Math.min(n, max) }, (_, i) => BigInt(n - i));
-  const rows = await Promise.all(
-    ids.map(async (id) => {
-      const live = await reader.readContract({ ...m, functionName: "isLive", args: [id] });
-      if (!live) return null;
+  const found: Listing[] = [];
+  for (let top = n; top > Math.max(0, n - 5000) && found.length < want; top -= 200) {
+    const ids = Array.from({ length: Math.min(top, 200) }, (_, i) => BigInt(top - i));
+    const live = await Promise.all(ids.map((id) => reader.readContract({ ...m, functionName: "isLive", args: [id] })));
+    found.push(...(await Promise.all(ids.filter((_, i) => live[i]).map(async (id) => {
       const [col, price, seller, tokenId, time] = await reader.readContract({ ...m, functionName: "listings", args: [id] });
       return { id, collection: col, price, seller, tokenId, time };
-    }),
-  );
-  return rows.filter((l): l is Listing => !!l);
+    }))));
+  }
+  return found.slice(0, want);
+}
+
+/** Everything for sale in one collection, asked token by token. */
+export async function listingsIn(col: Pick<Collection, "address" | "totalMinted">): Promise<Listing[]> {
+  const { market } = await getDeployment();
+  const step = 100; // small enough for the RPC even when every seller answers as slowly as it may
+  const pages = await Promise.all(Array.from({ length: Math.ceil(col.totalMinted / step) }, (_, i) =>
+    reader.readContract({ address: market, abi: marketAbi, functionName: "liveIn", args: [col.address, BigInt(i * step + 1), BigInt(Math.min(col.totalMinted, (i + 1) * step))] })));
+  return pages.flat().map((l) => ({ id: l.id, collection: col.address, tokenId: l.tokenId, price: l.price, seller: l.seller, time: l.time }));
 }
 
 /** The live listing of one token. The market keeps it by token, so an old listing is found too. */
@@ -144,7 +197,7 @@ export async function listingFor(collection: Address, tokenId: number): Promise<
 export async function activity(offset = 0, limit = 40): Promise<Activity[]> {
   const { qwaddle } = await getDeployment();
   const rows = await reader.readContract({ address: qwaddle, abi: qwaddleAbi, functionName: "activity", args: [BigInt(offset), BigInt(limit)] });
-  return rows.map((r) => ({ ...r, kind: KINDS[r.kind]! }));
+  return rows.map((r) => ({ ...r, kind: KINDS[r.kind]!, history: HISTORY[r.history]! }));
 }
 
 // ----------------------------------------------------------------- totals

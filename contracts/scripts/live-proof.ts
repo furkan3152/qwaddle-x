@@ -72,7 +72,7 @@ if (!testnet) {
     abi: probe.abi, bytecode: probe.bytecode, args: [EOA_POLICY, ACCOUNT_REGISTRY, ...ML_DSA_VALIDATORS, who.map((w) => w[2])],
   });
   const [safe] = decodeAbiParameters([{ type: "bool[]" }], (await client.call({ account: from, data })).data!);
-  console.log("\nWho Qwaddle lets hold an unbroken NFT, besides a Nest:\n");
+  console.log("\nWho else, besides a Nest, Qwaddle lets mint and sell:\n");
   who.forEach(([what, want], i) => {
     good &&= safe[i] === want;
     console.log(`${safe[i] === want ? "ok  " : "FAIL"}  ${safe[i] ? "yes" : "no "}  ${what}`);

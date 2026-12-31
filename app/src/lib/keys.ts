@@ -4,7 +4,8 @@
  * With a passkey (fingerprint, face or device PIN) the main secret is the passkey's own PRF
  * output: nothing is stored, and the same passkey opens the Nest on another device. The
  * recovery key's public half travels in the passkey's user handle, so the Nest's address can
- * be worked out again anywhere.
+ * be worked out again anywhere. A key made by a recovery belongs to a Nest whose address came from
+ * the lost key, so that passkey carries the address as well.
  *
  * Where passkeys cannot do that, a password encrypts a random secret kept in this browser.
  */
@@ -106,12 +107,12 @@ export async function passkeysLikely(): Promise<boolean> {
 }
 
 /** Makes a passkey and returns its secret. Throws NoPrf where the device cannot derive one. */
-export async function createPasskey(recoveryId: Hex, label: string): Promise<{ secret: Uint8Array; credential: Hex }> {
+export async function createPasskey(recoveryId: Hex, label: string, nest?: Hex): Promise<{ secret: Uint8Array; credential: Hex }> {
   const made = (await navigator.credentials.create({
     publicKey: {
       challenge: random(32),
       rp: { name: "Qwaddle" },
-      user: { id: toBytes(recoveryId) as BufferSource, name: label, displayName: label },
+      user: { id: toBytes(nest ? `${recoveryId}${nest.slice(2)}` : recoveryId) as BufferSource, name: label, displayName: label },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
       extensions: { prf: { eval: { first: PRF_INPUT } } } as AuthenticationExtensionsClientInputs,
@@ -125,7 +126,7 @@ export async function createPasskey(recoveryId: Hex, label: string): Promise<{ s
   return { secret, credential };
 }
 
-export async function usePasskey(credential?: Hex): Promise<{ secret: Uint8Array; recoveryId: Hex | null; credential: Hex }> {
+export async function usePasskey(credential?: Hex): Promise<{ secret: Uint8Array; recoveryId: Hex | null; nest: Hex | null; credential: Hex }> {
   const got = (await navigator.credentials.get({
     publicKey: {
       challenge: random(32),
@@ -137,8 +138,9 @@ export async function usePasskey(credential?: Hex): Promise<{ secret: Uint8Array
   if (!got) throw new Error("No passkey was chosen");
   const secret = prfOf(got);
   if (!secret) throw new NoPrf();
-  const handle = (got.response as AuthenticatorAssertionResponse).userHandle;
-  return { secret, credential: toHex(new Uint8Array(got.rawId)), recoveryId: handle?.byteLength === 32 ? toHex(new Uint8Array(handle)) : null };
+  const handle = new Uint8Array((got.response as AuthenticatorAssertionResponse).userHandle ?? new ArrayBuffer(0));
+  const ours = handle.length === 32 || handle.length === 52;
+  return { secret, credential: toHex(new Uint8Array(got.rawId)), recoveryId: ours ? toHex(handle.slice(0, 32)) : null, nest: handle.length === 52 ? toHex(handle.slice(32)) : null };
 }
 
 // -------------------------------------------------------------- password

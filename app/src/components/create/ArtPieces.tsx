@@ -11,6 +11,10 @@ interface Props {
   pieces: PieceDraft[];
   quality: Quality;
   shuffled: boolean;
+  /** The upload has begun: nothing may change any more. */
+  locked: boolean;
+  /** Pictures are still being prepared. */
+  onWork: (busy: boolean) => void;
   onChange: (f: (all: PieceDraft[]) => PieceDraft[]) => void;
   onQuality: (q: Quality) => void;
   onShuffled: (v: boolean) => void;
@@ -35,15 +39,17 @@ async function filesOf(e: DragEvent): Promise<File[]> {
   return out;
 }
 
-export function ArtPieces({ pieces, quality, shuffled, onChange, onQuality, onShuffled }: Props) {
+export function ArtPieces({ pieces, quality, shuffled, locked, onWork, onChange, onQuality, onShuffled }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [work, setWork] = useState<{ at: number; of: number } | null>(null);
+  useEffect(() => onWork(!!work), [!!work]); // eslint-disable-line react-hooks/exhaustive-deps
   const [notes, setNotes] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [shown, setShown] = useState(SHOWN);
 
   const add = async (files: File[]) => {
+    if (locked || work) return;
     const csv = files.filter((f) => /\.csv$/i.test(f.name));
     const pics = files.filter((f) => !/\.csv$/i.test(f.name) && !f.name.startsWith(".")).sort((a, b) => natural(a.name, b.name));
     const said: string[] = [];
@@ -76,6 +82,7 @@ export function ArtPieces({ pieces, quality, shuffled, onChange, onQuality, onSh
     setWork(null);
   };
   const requality = async (q: Quality) => {
+    if (locked || work) return;
     onQuality(q);
     const done = new Map<string, Partial<PieceDraft>>();
     for (const [i, p] of pieces.entries()) {

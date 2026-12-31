@@ -34,14 +34,14 @@ export interface Transaction {
 }
 
 /** Signs a batch in this browser and wraps it in the transaction anyone may send. */
-export async function prepare(saved: SavedNest, publicKey: Hex, calls: Call[]): Promise<{ tx: Transaction; signedIn: number }> {
+export async function prepare(saved: SavedNest, publicKey: Hex, calls: Call[], nonce?: bigint): Promise<{ tx: Transaction; signedIn: number }> {
   const [{ nests }, info, block] = await Promise.all([
     getDeployment(),
     nestInfo(saved.nest, { main: saved.firstMain, recovery: saved.firstRecovery }),
     reader.getBlock(),
   ]);
   const deadline = block.timestamp + 600n;
-  const { sig, ms } = await sign(executeDigest(CHAIN_ID, saved.nest, calls, info.nonce, deadline));
+  const { sig, ms } = await sign(executeDigest(CHAIN_ID, saved.nest, calls, nonce ?? info.nonce, deadline));
   const data = info.deployed
     ? encodeFunctionData({ abi: nestAbi, functionName: "execute", args: [calls, deadline, publicKey, sig] })
     : encodeFunctionData({ abi: nestFactoryAbi, functionName: "createAndExecute", args: [saved.firstMain, saved.firstRecovery, calls, deadline, publicKey, sig] });
@@ -75,15 +75,19 @@ export async function repayment(gas: bigint): Promise<bigint> {
   return (((gas + 40_000n) * 5n) / 4n) * (await reader.getGasPrice());
 }
 
+/** The largest batch costs about 0.0004 OKB. A node that names a wild gas price must not empty a Nest. */
+const MOST_FEE = 3n * 10n ** 16n;
+
 /**
  * The Nest pays its own way: a last call in the batch gives the server back what the gas costs, so
  * nobody needs an ordinary wallet. The first signature is only used to measure the gas.
  */
-export async function prepareSelfPaid(saved: SavedNest, publicKey: Hex, calls: Call[], to: Address) {
-  const trial = await prepare(saved, publicKey, calls);
+export async function prepareSelfPaid(saved: SavedNest, publicKey: Hex, calls: Call[], to: Address, nonce?: bigint) {
+  const trial = await prepare(saved, publicKey, calls, nonce);
   const gas = await reader.estimateGas({ account: to, ...trial.tx });
   const fee = await repayment(gas);
-  return { ...(await prepare(saved, publicKey, [...calls, { to, value: fee, data: "0x" }])), fee };
+  if (fee > MOST_FEE) throw new Error("The network asks for far more gas money than usual, so nothing was signed. Try again later.");
+  return { ...(await prepare(saved, publicKey, [...calls, { to, value: fee, data: "0x" }], nonce)), fee };
 }
 
 export async function sendFrom(wallet: Wallet, tx: Transaction): Promise<Hex> {

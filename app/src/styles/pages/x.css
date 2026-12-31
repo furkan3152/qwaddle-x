@@ -263,3 +263,5 @@
   .x-layer .row > :first-child { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .x-answer.refused .x-stamp, .x-egg span { animation: none; } }
+.nm .x-by { color: var(--gold); }
+.x-mark.trusted { --fr: var(--ice-edge); color: var(--ice); background: #0a1530; }

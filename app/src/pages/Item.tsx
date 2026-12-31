@@ -8,9 +8,9 @@ import { Field, Input, PriceInput } from "../components/Form";
 import { Icon } from "../components/Icon";
 import { Addr, colLink, HistoryMark, HolderMark, itemLink, LoadError, okb, okbExact, TokenImg, useBook, useLoad } from "../components/kit";
 import { Modal } from "../components/Overlay";
-import { Callout, EmptyState, Skeleton } from "../components/parts";
+import { Badge, Callout, EmptyState, Skeleton } from "../components/parts";
 import { tokenName, tokenTraits } from "../lib/books";
-import { activity, collection, holderKind, isZero, listingFor, same, tokens, type Collection, type Listing } from "../lib/data";
+import { activity, collection, historyOf, holderKind, nestInfo, isZero, listingFor, same, tokens, type Collection, type Listing } from "../lib/data";
 import { ethInputError, parseEthInput } from "../lib/ethText";
 import { call, cancelCall, listCalls, sendCall } from "../lib/nest";
 import { useApp } from "../state";
@@ -22,8 +22,9 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
   const { data, error, retry } = useLoad(async () => {
     const col = await collection(address);
     if (!col || id < 1 || id > col.totalMinted) return { col: null };
-    const [[token], listing, acts] = await Promise.all([tokens(col, id, id), listingFor(address, id), activity(0, 300)]);
-    return { col, token: token!, listing, holder: await holderKind(token!.owner), acts: acts.filter((a) => same(a.collection, address) && a.tokenId === id) };
+    const [[row], history, listing, acts] = await Promise.all([tokens(col, id, id), historyOf(address, id), listingFor(address, id), activity(0, 300)]);
+    const token = { ...row!, history }; // asked again, in case its holder is no longer what it was
+    return { col, token, listing, holder: await holderKind(token.owner), acts: acts.filter((a) => same(a.collection, address) && a.tokenId === id) };
   }, [address, id], 15_000);
   const book = useBook(address) ?? undefined;
   const [modal, setModal] = useState<"list" | "send" | null>(null);
@@ -48,9 +49,12 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
     if (nest && same(nest.address, me.nest) && nest.balance > l.price) {
       await act({ title: `Buy ${name}`, calls: (n) => [call(deployment!.market, marketAbi, "buy", [l.id, n], l.price)], done: "Paid from your Nest. It is yours." });
     } else {
+      // A Nest that exists is named by its address: after a recovery its keys no longer lead to it.
+      const { deployed } = await nestInfo(me.nest, { main: me.firstMain, recovery: me.firstRecovery });
       await pay(`Buy ${name}`, {
         to: deployment!.market, value: l.price,
-        data: encodeFunctionData({ abi: marketAbi, functionName: "buyIntoNewNest", args: [l.id, me.firstMain, me.firstRecovery] }),
+        data: deployed ? encodeFunctionData({ abi: marketAbi, functionName: "buy", args: [l.id, me.nest] })
+          : encodeFunctionData({ abi: marketAbi, functionName: "buyIntoNewNest", args: [l.id, me.firstMain, me.firstRecovery] }),
       }, "It went straight into your Nest.");
     }
   };
@@ -61,12 +65,13 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
       <nav className="ip-crumbs" aria-label="Breadcrumb"><a href="#/">Explore</a> <Icon name="arrow" size="sm" /> <a href={`#${colLink(address)}`}>{col?.name ?? "Collection"}</a> <Icon name="arrow" size="sm" /> <span aria-current="page">#{id}</span></nav>
       <div className="split-item x-split">
         <div className="stack loose">
-          <div className={`x-frame px-frame ${token && !token.unbroken ? "is-broken" : ""}`}><TokenImg col={address} token={token} /></div>
+          <div className={`x-frame px-frame ${token?.history === "broken" ? "is-broken" : ""}`}><TokenImg col={address} token={token} /></div>
           {token && !token.seed && <Callout icon="clock">This one is still being drawn. Its art comes from the first block after the mint, so nobody could have known it in advance.</Callout>}
         </div>
         <div className="stack loose">
           <div>
             <h1 className="h-lg">{name || <Skeleton w={280} h={36} />}</h1>
+            {col && <p className="row wrap-row small"><a className="link" href={`#${colLink(address)}`}>{col.name}</a> #{id} {col.isGenesis && <Badge tone="gold">By Qwaddle</Badge>}</p>}
             {token && <p className="row wrap-row x-own">Held by <Addr a={token.owner} mine={mine} /> <HolderMark kind={data?.holder} /></p>}
           </div>
           <section className="panel x-buy" aria-label="Price">
@@ -92,10 +97,11 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
           {token && (
             <section className="panel x-history" aria-labelledby="hist">
               <h2 id="hist" className="h-sm">Quantum history</h2>
-              <HistoryMark unbroken={token.unbroken} long />
+              <HistoryMark history={token.history} long />
               <p className="muted small">
-                {token.unbroken
-                  ? token.moves ? `It changed hands ${token.moves === 1 ? "once" : `${token.moves} times`}, always between quantum-safe accounts.` : "It has stayed in the Nest it was minted into."
+                {token.history === "unbroken"
+                  ? token.moves ? `It changed hands ${token.moves === 1 ? "once" : `${token.moves} times`}, always from Nest to Nest.` : "It has stayed in the Nest it was minted into."
+                  : token.history === "trusted" ? "It has been in one of X Layer's own post-quantum accounts. No ordinary key was seen, but the owner of such an account could replace its code, so nobody can prove more."
                   : "It has been in an account an ordinary key controls. Collectors can see that."}
               </p>
             </section>
@@ -184,7 +190,7 @@ function SendModal({ open, close, col, id, name, as }: ModalProps) {
   return (
     <Modal open={open} onClose={close} title={`Send ${name}`} footer={<><Button onClick={close}>Cancel</Button><Button variant={kind === "ordinary" ? "danger" : "primary"} disabled={!ok || !kind} loading={!!busy} onClick={() => void go()}>{kind === "ordinary" ? "Send and break its history" : "Send"}</Button></>}>
       <div className="stack loose">
-        <Field label="To" hint="A Nest or an OKX post-quantum account keeps its history unbroken" error={to && !isAddress(to) ? "That is not an address" : null}>{(fid) => <Input id={fid} mono placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value.trim())} data-autofocus />}</Field>
+        <Field label="To" hint="To a Nest it stays Unbroken. In an OKX post-quantum account it becomes Trusted. Anywhere else, Broken." error={to && !isAddress(to) ? "That is not an address" : null}>{(fid) => <Input id={fid} mono placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value.trim())} data-autofocus />}</Field>
         {ok && kind && <HolderMark kind={kind} />}
         {ok && kind === "ordinary" && <Callout tone="danger" icon="alert">An old-style key controls that address, or it is a Nest that has not been used yet. The NFT will be marked Broken forever.</Callout>}
       </div>

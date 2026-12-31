@@ -15,9 +15,10 @@ import { SaleForm } from "../components/SaleForm";
 import { explain, reader } from "../lib/chain";
 import { CHAIN_ID } from "../lib/config";
 import { dropDraft, loadDraft, saveDraft } from "../lib/drafts";
+import { collection, nestInfo, unfinished } from "../lib/data";
 import { createCall, gasFor, plan, progressOf, type ArtDraft } from "../lib/launch";
 import { listProblems, NEW_SALE, parseList, saleProblems, termsOf, type Sale } from "../lib/sale";
-import { artProblems, combinations, LIMITS, plainNote, samples, textError } from "../lib/studio";
+import { artProblems, combinations, LIMITS, linkError, plainNote, samples, textError } from "../lib/studio";
 import type { Quality } from "../lib/pieces";
 import { go } from "../router";
 import { useApp } from "../state";
@@ -56,6 +57,7 @@ export function CreatePage() {
   const [stage, setStage] = useState<{ at: number; of: number } | null>(null);
   const [stopped, setStopped] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const live = useRef<Draft | null>(null);
   live.current = d;
 
@@ -81,7 +83,7 @@ export function CreatePage() {
     return [
       ...artProblems(d.art),
       textError(d.name, 1, LIMITS.colName, "Name"), textError(d.symbol, 1, LIMITS.symbol, "Symbol"), textError(d.description, 0, LIMITS.description, "Description"),
-      d.link && !/^https:\/\/\S{4,190}$/.test(d.link) && "The link must start with https://",
+      linkError(d.link),
       !(Number.isInteger(supply) && supply >= 1 && supply <= LIMITS.supply) && (d.art.kind !== "gallery" || supply > 0) && `A collection has 1 to ${int(LIMITS.supply)} NFTs`,
       !(Number.isInteger(reserve) && reserve >= 0 && reserve * 10 <= supply) && `You can keep at most ${int(Math.floor(supply / 10) || 0)} for yourself: one in ten`,
       !(Number(d.royalty) >= 0 && Number(d.royalty) <= 10) && "Your share of later sales must be 0 to 10%",
@@ -109,6 +111,9 @@ export function CreatePage() {
 
   if (!d) return <div className="page"><Skeleton h={320} /></div>;
   const patch = (x: Partial<Draft>) => setD((old) => ({ ...old!, ...x }));
+  // Once the upload has begun the art must stay what it was, or the collection could never be sealed.
+  const fixed = !!d.address || !!stage;
+  const patchArt = (f: (art: ArtDraft) => ArtDraft) => setD((old) => (old?.art && !old.address && !fixed ? { ...old, art: f(old.art) } : old));
   const missing = cost && nest && nest.balance < cost.wei ? cost.wei - nest.balance : 0n;
   const clean = d.name || d.art ? plainNote(d.name + d.description) : null;
 
@@ -120,8 +125,13 @@ export function CreatePage() {
     if (!me) return;
     setStage({ at: 0, of: cost?.steps ?? 1 });
     try {
-      let at = d.address;
-      if (!at) {
+      let at = d.address ?? (await unfinished(me.nest, d.name));
+      const resumed = !!at;
+      if (at) {
+        const there = await collection(at);
+        if (there?.maxSupply !== supply) throw new Error(`An unfinished collection of yours with this name is made for ${int(there?.maxSupply ?? 0)} NFTs, not ${int(supply)}. Bring its art back, or choose another name.`);
+        patch({ address: at });
+      } else {
         const { StandardMerkleTree } = await import("@openzeppelin/merkle-tree");
         const root = holders.addresses.length ? (StandardMerkleTree.of(holders.addresses.map((h) => [h]), ["address"]).root as Hex) : zeroHash;
         const made = await act({
@@ -143,11 +153,13 @@ export function CreatePage() {
         patch({ address: at });
         await saveDraft(KEY, { ...live.current!, address: at });
       }
+      // The nonce first: if an earlier step lands while we look, ours is refused instead of repeated.
+      const nonce = (await nestInfo(me.nest, { main: me.firstMain, recovery: me.firstRecovery })).nonce;
       const steps = await plan(at, d.art, holders.addresses, await progressOf(at, d.art.kind));
-      const before = d.address ? 0 : 1;
+      const before = resumed ? 0 : 1;
       for (const [i, calls] of steps.entries()) {
         setStage({ at: i + before, of: steps.length + before });
-        const ok = await act({ title: `Upload ${i + 1} of ${steps.length}`, calls, done: i + 1 === steps.length ? "Sealed. The art can never change." : undefined });
+        const ok = await act({ title: `Upload ${i + 1} of ${steps.length}`, calls, nonce: nonce + BigInt(i), done: i + 1 === steps.length ? "Sealed. The art can never change." : undefined });
         if (!ok) return setStopped("The upload stopped. What is already on X Layer stays there; continue whenever you like.");
       }
       await dropDraft(KEY);
@@ -189,13 +201,13 @@ export function CreatePage() {
         </div>
       ) : (
         <div className="x-create-grid">
-          <fieldset className="stack loose x-fields" disabled={!!d.address || !!stage}>
+          <fieldset className="stack loose x-fields" disabled={fixed}>
             <section className="panel x-form" aria-labelledby="art">
               <div className="row between wrap-row"><h2 id="art" className="h-sm">1. Art</h2>{!d.address && <Button size="sm" variant="ghost" onClick={() => void startOver()}>Start over</Button>}</div>
               {d.art.kind === "gallery" && <ArtPieces pieces={d.art.pieces} quality={d.quality} shuffled={d.shuffled} onQuality={(quality) => patch({ quality })} onShuffled={(shuffled) => patch({ shuffled })}
-                onChange={(f) => setD((old) => (old?.art?.kind === "gallery" ? { ...old, art: { kind: "gallery", pieces: f(old.art.pieces) } } : old))} />}
-              {d.art.kind === "layers" && <ArtLayers categories={d.art.categories} onChange={(f) => setD((old) => (old?.art?.kind === "layers" ? { ...old, art: { kind: "layers", categories: f(old.art.categories) } } : old))} />}
-              {d.art.kind === "remote" && <ArtRemote art={d.art} shuffled={d.shuffled} onShuffled={(shuffled) => patch({ shuffled })} onChange={(art) => patch({ art })} />}
+                locked={fixed} onWork={setPreparing} onChange={(f) => patchArt((art) => (art.kind === "gallery" ? { kind: "gallery", pieces: f(art.pieces) } : art))} />}
+              {d.art.kind === "layers" && <ArtLayers categories={d.art.categories} onChange={(f) => patchArt((art) => (art.kind === "layers" ? { kind: "layers", categories: f(art.categories) } : art))} />}
+              {d.art.kind === "remote" && <ArtRemote art={d.art} shuffled={d.shuffled} onShuffled={(shuffled) => patch({ shuffled })} onChange={(art) => patchArt(() => art)} />}
             </section>
             <section className="panel x-form" aria-labelledby="det">
               <h2 id="det" className="h-sm">2. Details</h2>
@@ -233,7 +245,7 @@ export function CreatePage() {
                   {stopped && <Callout tone="danger" icon="alert">{stopped}</Callout>}
                 </>
               )}
-              <Button variant="primary" block size="lg" loading={!!busy || !!stage} onClick={() => void launch()}>{d.address ? "Continue the upload" : "Launch on X Layer"}</Button>
+              <Button variant="primary" block size="lg" disabled={preparing} loading={!!busy || !!stage} onClick={() => void launch()}>{d.address ? "Continue the upload" : "Launch on X Layer"}</Button>
               {d.address && !stage && <Button size="sm" variant="ghost" onClick={() => void startOver()}>Give up on this one</Button>}
               <p className="hint">{kept ? "Your draft is saved on this device." : "This browser does not let us save your draft. Keep the page open."} After launch the art can never change and the supply can only shrink.</p>
             </div>

@@ -140,11 +140,12 @@ export function artProblems(art: ArtDraft): string[] {
   if (art.kind === "gallery") {
     out.push(!art.pieces.length && "Add at least one image");
     for (const p of art.pieces) {
+      out.push(p.traits.length > 24 && `${p.name || p.file} has ${p.traits.length} traits; the limit is 24`);
       for (const t of p.traits) out.push(...traitProblems(t.name, t.value, p.name || p.file));
       out.push(p.name ? textError(p.name, 1, 64, "An image name") : null);
     }
   } else if (art.kind === "remote") {
-    out.push(!/^(ipfs|ar|https):\/\/\S+$/.test(art.base) && "Paste the address of your metadata folder, starting with ipfs://", art.base.length > 200 && "That address is too long", textError(art.suffix, 0, 12, "File ending"));
+    out.push(!/^(ipfs:\/\/(?!ipns\/)|ar:\/\/)\S{5,}$/.test(art.base) && "Paste the address of your metadata folder, starting with ipfs:// or ar://", art.base.length > 200 && "That address is too long", textError(art.suffix, 0, 12, "File ending"));
   } else {
     const colours = palette(art.categories).length;
     out.push(!art.categories.length && "Add your first layer of art", colours > LIMITS.colours && `${colours} colours; the limit is ${LIMITS.colours}`);
@@ -154,6 +155,16 @@ export function artProblems(art: ArtDraft): string[] {
     }
   }
   return [...new Set(out.filter((x): x is string => !!x))];
+}
+/** A link shown on the collection's page. No user names in it: "https://okx.com@other.site" opens other.site. */
+export function linkError(link: string): string | null {
+  if (!link) return null;
+  try {
+    const u = new URL(link);
+    return u.protocol === "https:" && !u.username && !u.password && link.length <= 200 ? null : "Use a plain link that starts with https://";
+  } catch {
+    return "The link must start with https://";
+  }
 }
 const traitProblems = (name: string, value: string, where: string) => [
   textError(name, 1, 32, `${where}: a trait name`), textError(value, 1, 64, `${where}: a trait value`),
