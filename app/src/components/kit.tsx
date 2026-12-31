@@ -90,7 +90,7 @@ export function CollectionAvatar({ col, size = 44 }: { col: Address; size?: numb
 /** Whether the NFT was ever in the hands of an ordinary key. */
 export function HistoryMark({ unbroken, long }: { unbroken: boolean; long?: boolean }) {
   return (
-    <Tooltip content={unbroken ? "No ordinary wallet key has ever controlled this NFT." : "This NFT once sat in an account that an ordinary key controls. The mark is permanent."}>
+    <Tooltip content={unbroken ? "Every account that held this NFT was quantum-safe when it arrived and when it left." : "This NFT was in an account that an ordinary key controls."}>
       <span className={`badge x-mark ${unbroken ? "ok" : "broken"}`}>
         <Icon name={unbroken ? "shield" : "alert"} size="sm" /> {unbroken ? "Unbroken" : "Broken"}{long && (unbroken ? " quantum history" : " quantum history")}
       </span>

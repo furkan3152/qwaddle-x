@@ -1,6 +1,6 @@
 import { collectionAbi, qwaddleAbi } from "@qwaddle/nest/abi";
 import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
-import { decodeEventLog, isAddress, zeroHash, type Address, type Hex } from "viem";
+import { concat, decodeEventLog, isAddress, zeroHash, type Address, type Hex } from "viem";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Checkbox, Field, Input, PriceInput, Textarea } from "../components/Form";
@@ -8,7 +8,6 @@ import { Icon } from "../components/Icon";
 import { colLink } from "../components/kit";
 import { Callout, Kicker, SectionHead } from "../components/parts";
 import { Qelvin } from "../components/Qelvin";
-import { CHAIN_ID } from "../lib/config";
 import { ethInputError, parseEthInput } from "../lib/ethText";
 import { call } from "../lib/nest";
 import { encode, importImage, LIMITS, palette, reduceColours, textError, uid, type CategoryDraft, type Pixels } from "../lib/studio";
@@ -110,6 +109,8 @@ export function CreatePage() {
         batches.at(-1)!.push(call(at, collectionAbi, "addTraits", [BigInt(i), [t.name], [t.weight], [t.layer]]));
       }
     });
+    // The holder list goes on chain too, so each of them can find their proof without a server.
+    for (let i = 0; i < holders.length; i += 600) batches.push([call(at, collectionAbi, "publishList", [concat(holders.slice(i, i + 600) as Hex[])])]);
     batches.at(-1)!.push(call(at, collectionAbi, "seal"));
     for (let i = 0; i < batches.length; i++) {
       setStage({ at: i + 1, of: batches.length });
@@ -120,12 +121,6 @@ export function CreatePage() {
       }
     }
     setStage(null);
-    if (tree) {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(holders)], { type: "application/json" }));
-      a.download = `${CHAIN_ID}-${at.toLowerCase()}.json`;
-      a.click();
-    }
     go(colLink(at));
   };
 
@@ -152,8 +147,7 @@ export function CreatePage() {
             <h2 id="w" className="h-sm">2. Who can mint</h2>
             <Checkbox checked={badge} onChange={setBadge}>Holders of X Layer's PQSBT and upgraded wallets</Checkbox>
             <Checkbox checked={everyone} onChange={setEveryone}>Everyone</Checkbox>
-            <Field label="My list of addresses" hint={holders.length ? `${holders.length} addresses. One mint each.` : "Paste your token's holders, one per line. Optional."}>{(id, by) => <Textarea id={id} aria-describedby={by} rows={3} className="mono" value={f.list} onChange={set("list")} />}</Field>
-            {!!holders.length && <p className="hint">Launching saves the list as a file. Send it to us so the site can find each holder's proof.</p>}
+            <Field label="My list of addresses" hint={holders.length ? `${holders.length} addresses, stored on X Layer with the collection. One place each.` : "Paste your token's holders, one per line. Optional."}>{(id, by) => <Textarea id={id} aria-describedby={by} rows={3} className="mono" value={f.list} onChange={set("list")} />}</Field>
           </section>
           <section className="panel x-form" aria-labelledby="a">
             <h2 id="a" className="h-sm">3. Art, from back to front</h2>

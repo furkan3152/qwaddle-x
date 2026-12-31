@@ -70,7 +70,8 @@ export async function sendFrom(wallet: Wallet, tx: Transaction): Promise<Hex> {
   const client = await walletClient(wallet);
   // Asked first: a refusal should be a sentence here, not a red warning inside the wallet.
   const gas = await reader.estimateGas({ account: wallet.address, ...tx });
-  return client.sendTransaction({ ...tx, gas: (gas * 12n) / 10n });
+  // The flat part: a mint may also have to draw earlier tokens whose block arrives meanwhile.
+  return client.sendTransaction({ ...tx, gas: (gas * 12n) / 10n + 150_000n });
 }
 
 export { waitFor };

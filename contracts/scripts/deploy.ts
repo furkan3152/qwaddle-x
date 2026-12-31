@@ -26,7 +26,7 @@ import { executeDigest, mainKeyFrom, recoveryKeyFrom, signMain, type Call, type 
 import { collectionAbi, nestAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
 import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
 import {
-  createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http, parseEventLogs, toBytes, toHex, zeroAddress, zeroHash,
+  concat, createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http, parseEventLogs, toBytes, toHex, zeroAddress, zeroHash,
   type Address, type Hex,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -210,12 +210,12 @@ if (doors) {
   const old = await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "schedule" });
   const at = (d: string, was: number) => (doors.includes(d) ? was || 1 : 0);
   const schedule = { passRoot: (tree?.root ?? old[0]) as Hex, passStart: at("list", old[1]), badgeStart: at("badge", old[2]), publicStart: at("public", old[3]) };
-  await asNest(`doors open: ${doors}`, studio, house.main, [call(genesis, collectionAbi, "setSchedule", [schedule])]);
   if (tree) {
-    const lists = new URL("../../app/public/lists/", import.meta.url);
-    mkdirSync(lists, { recursive: true });
-    writeFileSync(new URL(`${net.id}-${genesis.toLowerCase()}.json`, lists), JSON.stringify(list));
+    const parts: Call[] = [call(genesis, collectionAbi, "clearList")];
+    for (let i = 0; i < list.length; i += 600) parts.push(call(genesis, collectionAbi, "publishList", [concat(list.slice(i, i + 600))]));
+    for (const p of parts) await asNest("the list", studio, house.main, [p]);
   }
+  await asNest(`doors open: ${doors}`, studio, house.main, [call(genesis, collectionAbi, "setSchedule", [schedule])]);
 }
 console.log(`\nDone. Spent ${formatEther(spent)} OKB. Addresses: app/public/deployments/${net.id}.json`);
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { collectionAbi, heistAbi, marketAbi, nestAbi, nestFactoryAbi } from "@qwaddle/nest/abi";
 import { encodeFunctionData, zeroAddress, type Abi, type Address, type Hex } from "viem";
-import { judge, Limit } from "./rules.ts";
+import { judge, Limit, visitor } from "./rules.ts";
 
 const A = (n: number) => `0x${String(n).padStart(40, "0")}` as Address;
 const [nests, market, heist, nest, col, other] = [1, 2, 3, 4, 5, 6].map(A) as Address[];
@@ -35,4 +35,10 @@ test("refuses everything else", async () => {
 test("limits per visitor and forgets after a while", () => {
   const l = new Limit(2, 1000);
   assert.deepEqual([l.take("a", 0), l.take("a", 1), l.take("a", 2), l.take("b", 2), l.take("a", 1500)], [true, true, false, true, true]);
+});
+test("a visitor cannot choose who they are", () => {
+  assert.equal(visitor("1.1.1.1, 2.2.2.2", "10.0.0.1", 0), "10.0.0.1");
+  assert.equal(visitor("fake, 2.2.2.2", "10.0.0.1", 1), "2.2.2.2");
+  assert.equal(visitor("fake, 2.2.2.2, 3.3.3.3", "10.0.0.1", 2), "2.2.2.2");
+  assert.equal(visitor(undefined, "10.0.0.1", 1), "10.0.0.1");
 });

@@ -16,7 +16,7 @@ describe("Minting", () => {
   it("a wallet that switched off its old key mints like any other", async () => {
     const w = await world();
     const c = await w.launch(await w.openNest(1));
-    await w.policy.write.set([w.alice.account.address, true]);
+    await w.upgrade(w.alice.account.address, true);
     await c.write.mint([1n, NO_PASS], { account: w.alice.account });
     assert.equal(await c.read.isUnbroken([1n]), true);
   });
@@ -73,17 +73,17 @@ describe("Minting", () => {
     await w.viem.assertions.revertWithCustomError(n.run([w.call(c, "mint", [1n, await badge(other, n.address)])]), c, "BadPass");
     await n.run([w.call(c, "mint", [1n, await badge(holder, n.address)])]);
     await w.viem.assertions.revertWithCustomError(m.run([w.call(c, "mint", [1n, await badge(holder, m.address)])]), c, "BadPass");
-    await w.policy.write.set([w.alice.account.address, true]);
+    await w.upgrade(w.alice.account.address, true);
     await c.write.mint([1n, NO_PASS], { account: w.alice.account });
   });
 
   it("counts an upgraded wallet even though it carries EIP-7702 code, and stops if it switches back", async () => {
     const w = await world();
     const c = await w.launch(await w.openNest(1));
-    await w.policy.write.set([w.alice.account.address, true]);
+    await w.upgrade(w.alice.account.address, true);
     await w.test.setCode({ address: w.alice.account.address, bytecode: `0xef0100${"7b56bedb1ddc9ff2e78e4d304c77650d2f1f1f72"}` });
     assert.equal(await w.hub.read.isQuantumSafe([w.alice.account.address]), true);
-    await w.policy.write.set([w.alice.account.address, false]);
+    await w.upgrade(w.alice.account.address, false);
     assert.equal(await w.hub.read.isQuantumSafe([w.alice.account.address]), false);
     assert.equal(await c.read.totalMinted(), 0);
   });

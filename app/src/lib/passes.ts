@@ -34,11 +34,12 @@ export function keyFromInvite(code: string): Hex | null {
   return bytesToHex(hexToBytes(`0x${n.toString(16).padStart(64, "0")}`));
 }
 
-/** The published list of a collection: addresses only, so publishing it gives nothing away. */
+/** The list a creator published on chain: addresses only, so it gives nothing away. */
 async function listOf(col: Address): Promise<Address[]> {
-  const r = await fetch(`/lists/${CHAIN_ID}-${col.toLowerCase()}.json`);
-  if (!r.ok || !r.headers.get("content-type")?.includes("json")) return [];
-  return r.json();
+  const c = { address: col, abi: collectionAbi } as const;
+  const n = Number(await reader.readContract({ ...c, functionName: "listParts" }));
+  const parts = await Promise.all(Array.from({ length: n }, (_, i) => reader.readContract({ ...c, functionName: "listPart", args: [BigInt(i)] })));
+  return parts.flatMap((p) => p.slice(2).match(/.{40}/g) ?? []).map((a) => `0x${a}` as Address);
 }
 async function proofFor(col: Collection, holder: Address): Promise<Hex[] | null> {
   const list = await listOf(col.address);

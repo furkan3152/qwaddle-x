@@ -100,6 +100,7 @@ contract Collection is ERC721, IERC2981 {
     string public description;
     bytes public palette;
     Category[] private _categories;
+    address[] private _lists; // pieces of the published pass list
 
     mapping(address => uint256) public mintedBy;
     mapping(address => bool) public passUsed;
@@ -179,6 +180,8 @@ contract Collection is ERC721, IERC2981 {
     function addCategory(string calldata name_) external setup {
         if (_categories.length == MAX_CATEGORIES) revert BadTraits();
         _checkText(bytes(name_), 1, 32);
+        // "Quantum history" is written by this contract alone. Nobody may add a look-alike trait.
+        if (_startsWithQuantum(bytes(name_))) revert BadText();
         _categories.push().name = name_;
     }
 
@@ -214,6 +217,26 @@ contract Collection is ERC721, IERC2981 {
     function setSchedule(Schedule calldata s) external onlyCreator {
         schedule = s;
         emit ScheduleChanged(s);
+    }
+
+    /// @notice Publishes the addresses behind `passRoot`, 20 bytes each and in the tree's input order,
+    ///         so every holder can find their proof without anyone's server. Several calls add up.
+    function publishList(bytes calldata addresses) external onlyCreator {
+        if (addresses.length == 0 || addresses.length % 20 != 0) revert BadConfig();
+        _lists.push(SSTORE2.write(addresses));
+    }
+
+    /// @notice Starts the list over, for a new `passRoot`.
+    function clearList() external onlyCreator {
+        delete _lists;
+    }
+
+    function listParts() external view returns (uint256) {
+        return _lists.length;
+    }
+
+    function listPart(uint256 i) external view returns (bytes memory) {
+        return SSTORE2.read(_lists[i]);
     }
 
     /// @notice Free tokens for the creator, out of the public `reserve`.
@@ -331,8 +354,7 @@ contract Collection is ERC721, IERC2981 {
 
     /// @notice True while every account that ever held the token was quantum-safe at the time.
     function isUnbroken(uint256 tokenId) public view returns (bool) {
-        _requireOwned(tokenId);
-        return !_broken[tokenId];
+        return !_broken[tokenId] && qwaddle.isQuantumSafe(_requireOwned(tokenId));
     }
 
     function _update(address to, uint256 tokenId, address auth) internal override returns (address from) {
@@ -340,15 +362,26 @@ contract Collection is ERC721, IERC2981 {
         if (from == address(0)) return from;
         ++moves[tokenId];
         // A Nest counts only once it is deployed: before that nobody can tell what the address is.
-        bool safe = qwaddle.isQuantumSafe(to);
-        if (!safe && !_broken[tokenId]) {
-            _broken[tokenId] = true;
-            emit Broken(tokenId, to);
+        // The sender is asked too: an upgraded wallet may have switched its old key back on.
+        if (!_broken[tokenId] && !(qwaddle.isQuantumSafe(to) && qwaddle.isQuantumSafe(from))) {
+            _breakHistory(tokenId, to);
         }
         // The market writes its own entry for a sale.
         if (msg.sender != address(qwaddle.market())) {
-            qwaddle.record(Qwaddle.Kind.Transfer, address(this), tokenId, safe, from, to, 0);
+            qwaddle.record(Qwaddle.Kind.Transfer, address(this), tokenId, !_broken[tokenId], from, to, 0);
         }
+    }
+
+    /// @notice Anyone may report a token whose holder is not quantum-safe right now, for example an
+    ///         upgraded wallet that switched its old key back on.
+    function report(uint256 tokenId) external {
+        address holder = _requireOwned(tokenId);
+        if (!_broken[tokenId] && !qwaddle.isQuantumSafe(holder)) _breakHistory(tokenId, holder);
+    }
+
+    function _breakHistory(uint256 tokenId, address holder) private {
+        _broken[tokenId] = true;
+        emit Broken(tokenId, holder);
     }
 
     // ---------------------------------------------------------------- views
@@ -386,7 +419,7 @@ contract Collection is ERC721, IERC2981 {
         if (from == 0 || from > to) return out;
         out = new Token[](to + 1 - from);
         for (uint256 i = from; i <= to; ++i) {
-            out[i - from] = Token(_ownerOf(i), uint32(moves[i]), !_broken[i], _seed[i]);
+            out[i - from] = Token(_ownerOf(i), uint32(moves[i]), isUnbroken(i), _seed[i]);
         }
     }
 
@@ -417,7 +450,7 @@ contract Collection is ERC721, IERC2981 {
         _requireOwned(tokenId);
         (string[] memory cats, string[] memory names, bytes[] memory layers) = _resolve(traitsOf(tokenId), 1);
         cats[cats.length - 1] = "Quantum history";
-        names[names.length - 1] = _broken[tokenId] ? "Broken" : "Unbroken";
+        names[names.length - 1] = isUnbroken(tokenId) ? "Unbroken" : "Broken";
         return renderer.tokenURI(string.concat(_name, " #", tokenId.toString()), description, cats, names, layers, palette);
     }
 
@@ -449,6 +482,17 @@ contract Collection is ERC721, IERC2981 {
             names[c] = t.name;
             layers[c] = SSTORE2.read(t.layer);
         }
+    }
+
+    function _startsWithQuantum(bytes memory s) private pure returns (bool) {
+        bytes memory q = "quantum";
+        uint256 i;
+        while (i < s.length && s[i] == " ") ++i;
+        if (s.length - i < q.length) return false;
+        for (uint256 k = 0; k < q.length; ++k) {
+            if (s[i + k] | 0x20 != q[k]) return false;
+        }
+        return true;
     }
 
     /// Printable ASCII without '"' and '\', so text can go into JSON as it is.

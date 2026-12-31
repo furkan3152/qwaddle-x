@@ -83,3 +83,12 @@ export class Limit {
     return true;
   }
 }
+
+/**
+ * Where a request comes from. Proxies append to X-Forwarded-For, so with `proxies` of ours in
+ * front, the entry that many places from the right is the first one a visitor could not write.
+ */
+export function visitor(header: string | string[] | undefined, socket: string | undefined, proxies: number): string {
+  const seen = String(header ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  return (proxies > 0 && seen.at(-proxies)) || socket || "unknown";
+}

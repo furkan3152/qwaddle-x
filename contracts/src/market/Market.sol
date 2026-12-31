@@ -25,6 +25,9 @@ contract Market is ReentrancyGuard {
         uint32 moves; // of the token when it was listed
     }
 
+    /// A forgotten listing must not wake up years later at an old price.
+    uint256 public constant LISTING_TIME = 60 days;
+
     Qwaddle public immutable qwaddle;
     uint256 public listingCount;
     mapping(uint256 => Listing) public listings;
@@ -60,7 +63,7 @@ contract Market is ReentrancyGuard {
         listings[id] = Listing(collection, uint96(price), msg.sender, uint32(tokenId), uint40(block.timestamp), _moves(collection, tokenId));
         listingOf[collection][tokenId] = id;
         emit Listed(id, collection, tokenId, msg.sender, price);
-        qwaddle.record(Qwaddle.Kind.List, collection, tokenId, true, msg.sender, address(0), price);
+        qwaddle.record(Qwaddle.Kind.List, collection, tokenId, _unbroken(collection, tokenId), msg.sender, address(0), price);
     }
 
     function cancel(uint256 id) external {
@@ -68,7 +71,7 @@ contract Market is ReentrancyGuard {
         if (l.seller != msg.sender) revert NotOwner();
         _close(id, l);
         emit Cancelled(id);
-        qwaddle.record(Qwaddle.Kind.Cancel, l.collection, l.tokenId, true, msg.sender, address(0), l.price);
+        qwaddle.record(Qwaddle.Kind.Cancel, l.collection, l.tokenId, _unbroken(l.collection, l.tokenId), msg.sender, address(0), l.price);
     }
 
     /// @notice Buys listing `id` for `to`, normally the buyer's own Nest.
@@ -97,7 +100,7 @@ contract Market is ReentrancyGuard {
         _pay(l.seller, msg.value - fee - royalty);
         emit Sold(id, msg.sender, to, l.price, royalty, fee);
         qwaddle.record(
-            Qwaddle.Kind.Sale, l.collection, l.tokenId, qwaddle.isQuantumSafe(to), l.seller, to, l.price
+            Qwaddle.Kind.Sale, l.collection, l.tokenId, _unbroken(l.collection, l.tokenId), l.seller, to, l.price
         );
     }
 
@@ -105,7 +108,7 @@ contract Market is ReentrancyGuard {
     ///         since (not even away and back), and the approval still stands.
     function isLive(uint256 id) public view returns (bool) {
         Listing memory l = listings[id];
-        return l.seller != address(0) && listingOf[l.collection][l.tokenId] == id
+        return l.seller != address(0) && block.timestamp < l.time + LISTING_TIME && listingOf[l.collection][l.tokenId] == id
             && _moves(l.collection, l.tokenId) == l.moves && IERC721(l.collection).ownerOf(l.tokenId) == l.seller
             && _approved(l.collection, l.tokenId, l.seller);
     }
@@ -119,6 +122,10 @@ contract Market is ReentrancyGuard {
 
     function _moves(address collection, uint256 tokenId) private view returns (uint32) {
         return uint32(Collection(collection).moves(tokenId));
+    }
+
+    function _unbroken(address collection, uint256 tokenId) private view returns (bool) {
+        return Collection(collection).isUnbroken(tokenId);
     }
 
     function _approved(address collection, uint256 tokenId, address owner) private view returns (bool) {

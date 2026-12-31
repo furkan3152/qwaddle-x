@@ -204,6 +204,7 @@ contract Nest is ERC721Holder {
     function _setMainKey(bytes32 newKey) private {
         if (newKey == 0) revert BadKey();
         _mainKey = newKey;
+        ++recoveryNonce; // a recovery signed before this change is void
         _clearRecovery();
         emit MainKeyChanged(newKey);
     }

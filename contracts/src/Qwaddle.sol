@@ -84,7 +84,10 @@ contract Qwaddle {
     /// @notice True while `who` has its old key switched off. Owners can switch it back on, so this
     ///         is asked every time, never remembered.
     function hasUpgradedWallet(address who) public view returns (bool) {
-        return policy.isEoaSignDisabled(who);
+        // Upgraded wallets are ordinary addresses that delegate through EIP-7702. A contract that got
+        // itself onto the list would prove nothing about who controls it.
+        bytes memory code = who.code;
+        return code.length == 23 && bytes3(code) == 0xef0100 && policy.isEoaSignDisabled(who);
     }
 
     /// @notice True if `who` holds X Layer's post-quantum badge. It says the owner took part, not

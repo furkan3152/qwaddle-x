@@ -83,8 +83,8 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
               <HistoryMark unbroken={token.unbroken} long />
               <p className="muted small">
                 {token.unbroken
-                  ? token.moves ? `It changed hands ${token.moves === 1 ? "once" : `${token.moves} times`}, always between accounts no ordinary key controls.` : "It has stayed in the Nest it was minted into."
-                  : "It was moved to an account an ordinary key controls. Collectors can see that forever."}
+                  ? token.moves ? `It changed hands ${token.moves === 1 ? "once" : `${token.moves} times`}, always between quantum-safe accounts.` : "It has stayed in the Nest it was minted into."
+                  : "It has been in an account an ordinary key controls. Collectors can see that."}
               </p>
             </section>
           )}
@@ -127,7 +127,7 @@ function SellModal({ open, close, col, id }: { open: boolean; close: () => void;
   const bad = text ? ethInputError(text) : null;
   const go = async () => {
     close();
-    await act({ title: `List #${id}`, calls: listCalls(deployment!.market, col.address, id, price!), done: "It stays in your Nest until someone buys it." });
+    await act({ title: `List #${id}`, calls: listCalls(deployment!.market, col.address, id, price!), done: "It stays in your Nest until someone buys it, for up to 60 days." });
   };
   return (
     <Modal open={open} onClose={close} title={`Sell ${col.name} #${id}`} footer={<><Button onClick={close}>Cancel</Button><Button variant="primary" disabled={!price || !!bad} loading={!!busy} onClick={() => void go()}>List it</Button></>}>

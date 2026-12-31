@@ -50,7 +50,7 @@ Most stolen NFTs are lost the same way: someone gets one signature or one privat
 
 Two things that only make sense here:
 
-- **Quantum history.** Each NFT records whether an account that an ordinary key can move has ever held it. *Unbroken* can't be bought back once lost. That is worth something only if it starts at the mint, which is why the mint enforces it.
+- **Quantum history.** Each NFT records whether an account that an ordinary key can move has held it. *Unbroken* can't be bought back once lost. That is worth something only if it starts at the mint, which is why the mint enforces it.
 - **The heist.** One Nest holds a penguin, and the private key of the wallet that opened it is published on the site. Anyone can try to steal it. Every attempt is a real call to the real contract, and the contract keeps the score.
 
 ## Post-quantum integration
@@ -62,7 +62,7 @@ Two things that only make sense here:
 | [`okx/xlayer-sdk`](https://github.com/okx/xlayer-sdk) | Key generation, signing and input checks: [`packages/nest`](packages/nest/src/index.ts) |
 | EIP-712 | One readable digest per batch, bound to chain, account, nonce and deadline |
 | `EoaPolicy` | [`Qwaddle.isQuantumSafe`](contracts/src/Qwaddle.sol): a Nest, or a wallet whose old key is off |
-| PQSBT | Its own mint door. The badge holder signs a pass that names one Nest |
+| PQSBT | Its own mint door, one place per badge. The badge holder signs a pass that names one Nest |
 
 **Without the precompiles nothing here works**: there is no ordinary key to fall back on, no owner, no admin and no upgrade.
 
@@ -113,7 +113,7 @@ server/      pays gas for signed Nest actions, reveals art; holds no user's key
 
 - **Not audited by a third party.** Keep only what you can afford to lose.
 - A stolen device with an unlocked Nest is still a stolen device. Post-quantum keys do not fix that.
-- `EoaPolicy` belongs to X Layer, and its user can switch an old key back on. An NFT's history looks at the moment it moves.
+- `EoaPolicy` belongs to X Layer, which can upgrade it, and a wallet can switch its old key back on. Qwaddle then shows its NFTs as Broken, and anyone can make that permanent with `report`. Off and on again between two looks goes unseen; a Nest has no such switch.
 - The gas server is a convenience. If it stops, any wallet can send the same signed action.
 
 ## Team

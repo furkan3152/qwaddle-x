@@ -53,6 +53,12 @@ export async function world() {
   const hub = await viem.deployContract("Qwaddle", [nests.address, policy.address, badge.address, treasury, implementation.address]);
   const market = await viem.getContractAt("Market", await hub.read.market());
 
+  /** An ordinary wallet upgraded the way OKX Wallet does it: EIP-7702 code, and the old key on or off. */
+  const upgrade = async (who: Address, off = true) => {
+    await test.setCode({ address: who, bytecode: concat(["0xef0100", policy.address]) });
+    await policy.write.set([who, off]);
+  };
+
   const now = async () => (await pub.getBlock()).timestamp;
 
   /** A signed batch for a Nest: everything execute() needs. */
@@ -113,7 +119,7 @@ export async function world() {
   });
 
   return {
-    viem, networkHelpers, pub, test, deployer, alice, bob, carol, thief, policy, badge, nests, hub, market, treasury, treasuryKey,
+    viem, networkHelpers, pub, test, deployer, alice, bob, carol, thief, policy, upgrade, badge, nests, hub, market, treasury, treasuryKey,
     signed, openNest, call, launch, passes, usePass, publishMain, publishRecovery, now,
     signRecovery: async (nest: Address, rec: RecoveryKey, newKey: Hex, nonce: bigint) => {
       const digest = recoverDigest(CHAIN, nest, newKey, nonce);
