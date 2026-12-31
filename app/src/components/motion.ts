@@ -1,5 +1,5 @@
 /** Motion helpers that respect prefers-reduced-motion. */
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -12,11 +12,6 @@ function subscribe(cb: () => void) {
 /** True when the user asked for reduced motion. */
 export function useReducedMotion(): boolean {
   return useSyncExternalStore(subscribe, () => window.matchMedia(QUERY).matches, () => false);
-}
-
-/** Inline style for the `.rise` entrance with a 45ms stagger (capped at 12 items). */
-export function riseStyle(i: number): CSSProperties {
-  return { ["--i" as string]: Math.min(Math.max(i, 0), 12) } as CSSProperties;
 }
 
 /**
@@ -48,18 +43,4 @@ export function useTicker(value: number, duration = 900): number {
     return () => cancelAnimationFrame(raf);
   }, [value, duration, reduce]);
   return shown;
-}
-
-/** Whether the element is on screen; used to pause loops (aurora) when off screen. */
-export function useInView<T extends Element>(): [RefObject<T | null>, boolean] {
-  const ref = useRef<T>(null);
-  const [visible, setVisible] = useState(true);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(([e]) => setVisible(!!e?.isIntersecting));
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-  return [ref, visible];
 }

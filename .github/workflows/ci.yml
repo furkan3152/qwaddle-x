@@ -10,7 +10,10 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
+      - run: npm run typecheck
       - run: npm run build
+      # The interfaces the site uses must be the ones these contracts have.
+      - run: npm run abi -w contracts && git diff --exit-code packages/nest/src/abi.ts
   proof:
     # The real account code against X Layer mainnet's real precompiles.
     runs-on: ubuntu-latest

@@ -47,44 +47,6 @@ export function Change({ pct }: { pct: number | null | undefined }) {
   return <span className={`change ${cls}`}>{`${sign}${Math.abs(pct).toFixed(1)}%`}</span>;
 }
 
-/**
- * SVG sparkline from real values (e.g. daily sale totals derived from vault events).
- * Fewer than two points renders "—". Colour follows the trend unless `tone` is set.
- */
-export function Sparkline({
-  values,
-  width = 96,
-  height = 28,
-  tone,
-  label,
-}: {
-  values: number[];
-  width?: number;
-  height?: number;
-  tone?: "up" | "down" | "flat";
-  label?: string;
-}) {
-  if (values.length < 2) return <span className="change flat">—</span>;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const pad = 1.5;
-  const pts = values.map((v, i) => [
-    (i / (values.length - 1)) * width,
-    max === min ? height / 2 : pad + (1 - (v - min) / span) * (height - pad * 2),
-  ]);
-  const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x!.toFixed(1)} ${y!.toFixed(1)}`).join(" ");
-  const first = values[0]!;
-  const last = values[values.length - 1]!;
-  const t = tone ?? (last > first ? "up" : last < first ? "down" : "flat");
-  return (
-    <svg className={`sparkline change ${t}`} width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label ?? "Trend"}>
-      <path className="area" d={`${line} L${width} ${height} L0 ${height} Z`} />
-      <path d={line} />
-    </svg>
-  );
-}
-
 // ---------------------------------------------------------------- tabs & segmented
 
 export interface TabItem<T extends string = string> {
@@ -288,19 +250,5 @@ export function CopyAddress({ address, chars = 4, label, full }: { address: stri
         {copied ? "Copied" : ""}
       </span>
     </button>
-  );
-}
-
-/** Key/value list (fee breakdown, details). Mark the last row `total`. */
-export function KeyValues({ rows }: { rows: { k: ReactNode; v: ReactNode; total?: boolean }[] }) {
-  return (
-    <div className="kv">
-      {rows.map((r, i) => (
-        <div key={i} className={`r ${r.total ? "total" : ""}`}>
-          <span>{r.k}</span>
-          <span className="v">{r.v}</span>
-        </div>
-      ))}
-    </div>
   );
 }

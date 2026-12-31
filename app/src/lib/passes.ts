@@ -12,7 +12,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { reader, type Wallet } from "./chain";
 import { CHAIN_ID } from "./config";
 import type { Collection } from "./data";
-import { NO_PASS, type Pass } from "./nest";
+import { type Pass } from "./nest";
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 export function keyFromInvite(code: string): Hex | null {

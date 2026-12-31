@@ -29,17 +29,6 @@ export function Skeleton({
   );
 }
 
-/** Several text bars (default widths 60/40/70%). */
-export function SkeletonText({ lines = 3, widths = ["60%", "40%", "70%"] }: { lines?: number; widths?: string[] }) {
-  return (
-    <span className="stack tight" aria-hidden>
-      {Array.from({ length: lines }, (_, i) => (
-        <Skeleton key={i} w={widths[i % widths.length]} />
-      ))}
-    </span>
-  );
-}
-
 /** Placeholder table body: `rows` ghost rows (default 5). Render inside a container, not a <table>. */
 export function SkeletonRows({ rows = 5 }: { rows?: number }) {
   return (
@@ -82,11 +71,6 @@ export function EmptyState({
       {action && <div className="actions">{action}</div>}
     </div>
   );
-}
-
-/** Pixel spinner (three blocks) for buttons and inline waits; content areas use <Loading/>. */
-export function Spinner({ label }: { label?: string }) {
-  return <span className="spinner" role={label ? "status" : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
 }
 
 /**

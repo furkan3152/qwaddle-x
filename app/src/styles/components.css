@@ -16,8 +16,8 @@
  *   --sh / --shh   inner bottom bevel colour / height (buttons press into it)
  * Add .px-frame to any element to give it the same frame.
  */
-:where(.btn, .icon-btn, .chip, .badge, .official, .rank, .panel, .card, .callout, .kv, .input, .select select,
-  .stepper, .seg, .search, .acct, .menu, .tip, .modal, .sheet, .toast, .check input, .toggle .track,
+:where(.btn, .icon-btn, .chip, .badge, .panel, .card, .callout, .kv, .input, .select select,
+  .stepper, .seg, .search, .acct, .menu, .tip, .modal, .sheet, .toast, .check input,
   .cavatar:not(.round), .progress, .px-frame) {
   --fr: var(--frame-1);
   --frt: initial;
@@ -238,23 +238,6 @@
   pointer-events: none;
 }
 
-.rank {
-  --fr: var(--frame-1);
-  display: inline-flex;
-  align-items: center;
-  font-family: var(--font-pixel);
-  font-size: var(--fs-10);
-  line-height: 1;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  padding: 5px 6px 4px;
-  color: var(--text);
-  background: var(--night-1);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.rank.top { --fr: var(--gold-2); color: var(--gold); }
-
 .chip {
   --fr: var(--frame-1);
   display: inline-flex;
@@ -283,7 +266,6 @@ button.chip:hover { --fr: var(--frame-2); }
 
 /* ================================================================ panels & cards */
 .panel { --fr: var(--frame-1); --eh: 4px; background: var(--night-2); }
-.panel.pad { padding: var(--s-5); }
 .panel.sunken { --eh: 0px; background: var(--night-1); }
 .panel.gold { --fr: var(--gold-edge); }
 .panel.danger { --fr: var(--danger-edge); }
@@ -561,16 +543,6 @@ button.chip:hover { --fr: var(--frame-2); }
 .check input:focus-visible { outline-offset: 4px; }
 .check input:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* toggle switch (button role=switch): square knob that jumps in 2 steps */
-.toggle { display: inline-flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: var(--text-2); font-size: var(--fs-14); cursor: pointer; }
-.toggle .track { --fr: var(--frame-2); position: relative; width: 36px; height: 18px; flex: none; margin: 2px; background: var(--night-1); transition: background-color var(--dur-2) var(--ease-out); }
-.toggle .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; background: var(--px-G); transition: transform var(--dur-2) var(--ease-step-2), background-color var(--dur-2); }
-.toggle[aria-checked="true"] .track { --fr: var(--aurora-edge); background: #0b3a2e; }
-.toggle[aria-checked="true"] .track::after { transform: translateX(18px); background: var(--aurora); }
-.toggle:focus-visible { outline: none; }
-.toggle:focus-visible .track { outline: 2px solid var(--focus); outline-offset: 4px; }
-.toggle:disabled { opacity: 0.5; }
-
 /* quantity stepper */
 .stepper { --fr: var(--frame-2); --frt: var(--frame-1); display: inline-flex; align-items: center; height: 40px; background: var(--night-1); }
 .stepper button { width: 36px; height: 100%; border: 0; background: none; color: var(--text-2); display: grid; place-items: center; }
@@ -706,9 +678,6 @@ button.chip:hover { --fr: var(--frame-2); }
 .change.up { color: var(--aurora); }
 .change.down { color: var(--danger); }
 .change.flat { color: var(--text-3); }
-.sparkline { display: inline-block; vertical-align: middle; overflow: visible; }
-.sparkline path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; shape-rendering: crispEdges; }
-.sparkline .area { stroke: none; fill: currentColor; opacity: 0.1; }
 
 /* ================================================================ skeleton: stepped frost shimmer */
 .sk {
@@ -756,7 +725,6 @@ button.chip:hover { --fr: var(--frame-2); }
 .loading-px .lbl { font-family: var(--font-pixel); font-size: var(--fs-11); letter-spacing: 0.06em; text-transform: uppercase; }
 .loading-px .lbl::after { content: ""; display: inline-block; width: 1.5em; text-align: left; animation: dots 1.2s steps(4, end) infinite; }
 .loading-px.inline { flex-direction: row; padding: 0; gap: var(--s-2); }
-.loading-px .track { position: relative; width: 160px; height: 2px; background: var(--line-2); }
 
 /* ================================================================ empty state */
 .empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: var(--s-12) var(--s-6); text-align: center; }
@@ -892,18 +860,5 @@ button.chip:hover { --fr: var(--frame-2); }
 .celebrate { position: relative; display: inline-grid; place-items: center; }
 .celebrate .flake { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; background: var(--c, var(--px-W)); opacity: 0; animation: flake-out 900ms steps(9, end) both; animation-delay: var(--d, 0ms); }
 
-/* ================================================================ wallet cap note (mint boxes) */
-.cap-note .qv { flex: none; }
-
 /* OpenSea-style schedule: a framed DD:HH:MM:SS countdown and one framed row per stage. */
 .ms { container-type: inline-size; display: flex; flex-direction: column; gap: 14px; margin: 4px 0 2px; min-width: 0; }
-.ms-row.is-active { --fr: var(--frame-3); background: var(--night-3); }
-.ms-row.is-active.is-live { --fr: var(--aurora-edge); background: #071a1c; }
-.ms-row.is-active .ms-dot { background: var(--qelvin); }
-.ms-row.is-live .ms-dot { background: var(--aurora); animation: blink-px 1.2s steps(1, end) infinite; }
-.ms-row.is-ended .ms-dot, .ms-row.is-soldout .ms-dot { background: var(--text-3); }
-.ms-row.is-ended .ms-title > b, .ms-row.is-ended .ms-when b { color: var(--text-2); }
-
-@media (prefers-reduced-motion: reduce) {
-  .ms-row.is-live .ms-dot { animation: none; }
-}

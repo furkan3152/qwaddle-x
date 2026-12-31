@@ -11,9 +11,20 @@
   ],
   "scripts": {
     "build": "npm run abi -w contracts && npm run build -w app",
-    "test": "npm test -w contracts && npm test -w server",
+    "test": "npm test -w packages/nest && npm test -w contracts && npm test -w server",
     "proof": "npm run build -w contracts && npm run -s proof -w contracts --",
     "chain": "npm run build -w contracts && npm run chain -w contracts",
-    "dev": "npm run dev -w app"
+    "dev": "npm run dev -w app",
+    "typecheck": "tsc -p contracts && tsc -p server && tsc -p app",
+    "verify": "npm run build -w contracts && npm run -s verify -w contracts --",
+    "usage": "npm run -s usage -w contracts --"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/furkan3152/qwaddle-x.git"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

@@ -67,29 +67,3 @@ export function ethShort(wei: bigint, digits = 4): string {
   if (i === "0" && !dd) return `<${(10 ** -digits).toFixed(digits)}`;
   return `${groupInt(i)}${dd ? `.${dd}` : ""}`;
 }
-
-/** Same as ethShort for a plain number of OKB (animated tickers). */
-export function ethNumText(n: number, digits = 4): string {
-  if (n === 0) return "0";
-  if (n < 0) return `−${ethNumText(-n, digits)}`;
-  const min = 10 ** -digits;
-  if (n < min) return `<${min.toFixed(digits)}`;
-  return n.toLocaleString("en-US", { maximumFractionDigits: digits, roundingMode: "trunc" } as Intl.NumberFormatOptions);
-}
-
-/** Plain decimal string for an input value: exact, so it parses back to the same wei. */
-export const ethInputText = (wei: bigint) => formatEther(wei);
-
-/**
- * Checks a min/max price filter. Only the field with bad text is marked invalid; both are
- * marked only when each parses but min is above max.
- */
-export function priceRangeCheck(minIn: string, maxIn: string): { error: string | null; minBad: boolean; maxBad: boolean } {
-  const minErr = ethInputError(minIn, { allowZero: true });
-  const maxErr = ethInputError(maxIn, { allowZero: true });
-  if (minErr || maxErr) return { error: minErr ? `Min: ${minErr}` : `Max: ${maxErr}`, minBad: !!minErr, maxBad: !!maxErr };
-  const min = parseEthInput(minIn);
-  const max = parseEthInput(maxIn);
-  if (min !== null && max !== null && min > max) return { error: "Min must be at most max.", minBad: true, maxBad: true };
-  return { error: null, minBad: false, maxBad: false };
-}

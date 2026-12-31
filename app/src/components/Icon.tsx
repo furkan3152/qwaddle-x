@@ -57,7 +57,6 @@ const PATHS = {
 } as const;
 
 export type IconName = keyof typeof PATHS;
-export const ICON_NAMES = Object.keys(PATHS) as IconName[];
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
   name: IconName;
@@ -79,68 +78,6 @@ export function Icon({ name, size = "md", title, className, ...rest }: IconProps
       {...rest}
     >
       {PATHS[name]}
-    </svg>
-  );
-}
-
-/** 12x12 pixel seal: octagon rosette with a stepped check. K outline, h highlight, Y fill, y shade, k check. */
-const SEAL_PX = [
-  "...KKKKKK...",
-  "..KhhYYYYK..",
-  ".KhhYYYYYYK.",
-  "KhhYYYYYYYYK",
-  "KhYYYYYYkYYK",
-  "KYYkYYYkkYYK",
-  "KYYkkYkkYYyK",
-  "KYYYkkkYYyyK",
-  "KYYYYkYYyyyK",
-  ".KYYYYYyyyK.",
-  "..KYYYyyyK..",
-  "...KKKKKK...",
-];
-const SEAL_COLOURS = {
-  official: { K: "#0a0e24", h: "#fff0b8", Y: "#ffd24a", y: "#b8891e", k: "#0a0e24" },
-  verified: { K: "#0a0e24", h: "#cfe9fb", Y: "#6cb4ec", y: "#2d5aa8", k: "#0a0e24" },
-} as const;
-
-/** Runs of equal pixels per row, so each seal is a few dozen rects. */
-const SEAL_RUNS = SEAL_PX.flatMap((row, y) => {
-  const runs: { x: number; y: number; w: number; c: keyof (typeof SEAL_COLOURS)["official"] }[] = [];
-  let x = 0;
-  while (x < row.length) {
-    const c = row[x]!;
-    let w = 1;
-    while (row[x + w] === c) w++;
-    if (c !== ".") runs.push({ x, y, w, c: c as "K" });
-    x += w;
-  }
-  return runs;
-});
-
-/**
- * Pixel seal. `official` (gold) marks house collections only; `verified` (ice)
- * is for partner collections. 18px inline, `lg` 26px next to page titles.
- * Pass `label=""` when the seal is decorative (text next to it already says it).
- */
-export function Seal({ kind = "official", size = "md", label }: { kind?: "official" | "verified"; size?: "sm" | "md" | "lg"; label?: string }) {
-  const official = kind === "official";
-  const name = label ?? (official ? "Official collection" : "Verified collection");
-  const decorative = name === "";
-  const pal = SEAL_COLOURS[kind];
-  return (
-    <svg
-      viewBox="0 0 12 12"
-      className={`seal ${size === "md" ? "" : size}`}
-      role={decorative ? undefined : "img"}
-      aria-label={decorative ? undefined : name}
-      aria-hidden={decorative || undefined}
-      focusable="false"
-      shapeRendering="crispEdges"
-    >
-      {!decorative && <title>{name}</title>}
-      {SEAL_RUNS.map((r, i) => (
-        <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={pal[r.c]} />
-      ))}
     </svg>
   );
 }

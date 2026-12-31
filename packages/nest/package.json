@@ -12,5 +12,16 @@
     "@noble/hashes": "2.4.0",
     "viem": "^2.30.0",
     "xlayer-pqc": "*"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/furkan3152/qwaddle-x.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test src/index.test.ts"
   }
 }

@@ -26,22 +26,8 @@
   opacity: 0.9;
   animation: drift calc(var(--px) * 60s) steps(160, end) infinite;
 }
-.aurora:not(.kicker, .callout).paused { animation-play-state: paused; }
 
 /* glint: stepped light bar over an art frame (put inside a position:relative frame) */
-.glint { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.glint::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 8px;
-  background: rgba(245, 251, 255, 0.14);
-  box-shadow: 12px 0 0 rgba(245, 251, 255, 0.08);
-  transform: translateX(-24px);
-  animation: glint-wide 6s steps(24, end) infinite 1.5s;
-}
 
 /* success burst: pixel snow flying out of a preview (wrap target in .burst) */
 .burst { position: relative; }
@@ -113,8 +99,8 @@
   }
   /* no lift, drift, glint, stripes, sprite loops; shimmer becomes a static block */
   .card:hover, .card:focus-within, .btn:hover, .icon-btn:hover { transform: none; }
-  .aurora:not(.kicker, .callout), .glint::after, .official::after, .progress > i, .qv > img, .qv.bob, .bob { animation: none; }
-  .glint::after, .official::after, .celebrate .flake, .burst::before, .burst::after { display: none; }
+  .aurora:not(.kicker, .callout), .progress > i, .qv > img, .qv.bob, .bob { animation: none; }
+  .celebrate .flake, .burst::before, .burst::after { display: none; }
   .sk { animation: none; background: var(--night-3); }
   .page-in { transform: none; }
   .loading-px .lbl::after { content: "..."; animation: none; }

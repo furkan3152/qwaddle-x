@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../components/Button";
 import { Input } from "../components/Form";
 import { Icon } from "../components/Icon";
-import { HolderMark, int, useLoad } from "../components/kit";
+import { HolderMark, useLoad } from "../components/kit";
 import { Callout, Kicker, SectionHead, Skeleton } from "../components/parts";
 import { ShareOnX } from "../components/Share";
 import { explain, reader } from "../lib/chain";

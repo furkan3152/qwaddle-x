@@ -110,16 +110,6 @@ export function Checkbox({ checked, onChange, children, disabled }: { checked: b
   );
 }
 
-/** Switch (role="switch"). */
-export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; disabled?: boolean }) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} className="toggle" disabled={disabled} onClick={() => onChange(!checked)}>
-      <span className="track" aria-hidden />
-      <span>{label}</span>
-    </button>
-  );
-}
-
 /** Quantity stepper (mint quantity). */
 export function Stepper({ value, onChange, min = 1, max, label = "Quantity" }: { value: number; onChange: (v: number) => void; min?: number; max: number; label?: string }) {
   return (

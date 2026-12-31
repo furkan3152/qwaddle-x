@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Icon, Seal, type IconName } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
 export type BadgeTone = "neutral" | "live" | "soon" | "ice" | "gold" | "danger" | "pq";
 
@@ -9,32 +9,6 @@ export function Badge({ tone = "neutral", icon, children, title }: { tone?: Badg
     <span className={`badge ${tone === "neutral" ? "" : tone}`} title={title}>
       {icon ? <Icon name={icon} /> : tone === "pq" ? <Icon name="shield" /> : null}
       {children}
-    </span>
-  );
-}
-
-/**
- * The house-collection badge: gold pixel seal + Silkscreen "Official" + stepped glint.
- * Show it only when `collection.official` (read from the factory) is true.
- * `compact` renders the seal alone (tables, item page).
- */
-export function OfficialBadge({ compact, size }: { compact?: boolean; size?: "sm" | "md" | "lg" }) {
-  if (compact) return <Seal kind="official" size={size} />;
-  return (
-    <span className="official">
-      <Seal kind="official" size="sm" label="" />
-      <span aria-hidden>Official</span>
-      <span className="sr-only">Official collection</span>
-    </span>
-  );
-}
-
-/** Rarity rank chip ("Rank 77"); gold for the top 10. */
-export function RankChip({ rank, top }: { rank: number; top?: boolean }) {
-  const isTop = top ?? rank <= 10;
-  return (
-    <span className={`rank ${isTop ? "top" : ""}`}>
-      Rank {rank}
     </span>
   );
 }
@@ -80,17 +54,4 @@ export function Chip({
 /** Pixel section kicker led by a pixel diamond. */
 export function Kicker({ tone = "ice", children }: { tone?: "ice" | "gold" | "aurora" | "feet"; children: ReactNode }) {
   return <span className={`kicker ${tone === "ice" ? "" : tone}`}>{children}</span>;
-}
-
-/** Mint state pill for a collection (see market.mintState). */
-export function StatusPill({ state }: { state: "setup" | "soldout" | "soon" | "ended" | "live" }) {
-  const map = {
-    setup: ["neutral", "In setup"],
-    soldout: ["ice", "Minted out"],
-    soon: ["soon", "Upcoming"],
-    ended: ["neutral", "Ended"],
-    live: ["live", "Minting now"],
-  } as const;
-  const [tone, text] = map[state];
-  return <Badge tone={tone}>{text}</Badge>;
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { Backdrop } from "./components/Backdrop";
 import { ButtonLink } from "./components/Button";
 import { OpenNestDialog, WalletPicker } from "./components/OpenNest";
@@ -25,6 +25,12 @@ export function App() {
   const r = useRoute();
   const key = r.page === "collection" ? r.address : r.page === "item" ? `${r.address}/${r.id}` : r.page;
   useEffect(() => { document.title = r.page === "explore" ? `Qwaddle: ${TITLES.explore}` : `${TITLES[r.page]} · Qwaddle`; }, [r.page]);
+  // A new page starts at its top for keyboards and screen readers too.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) first.current = false;
+    else document.getElementById("main")?.focus({ preventScroll: true });
+  }, [key]);
   return (
     <div className="app">
       <Backdrop />
