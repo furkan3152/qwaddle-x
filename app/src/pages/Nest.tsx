@@ -85,6 +85,7 @@ export function NestPage() {
           <div className="panel x-key">
             <h3 className="h-sm"><Icon name="refresh" /> Recovery key: SLH-DSA-SHA2-128s</h3>
             <p className="muted small">Your recovery code. It can only replace a lost main key, after two days, and you can stop it. It uses different mathematics, so a break in one does not open the other.</p>
+            <p className="mono small faint x-keyid">{nest?.recovery ?? saved.firstRecovery}</p>
             <Button size="sm" onClick={() => setModal("code")} disabled={!nest?.deployed}>Make a new code</Button>
           </div>
         </div>

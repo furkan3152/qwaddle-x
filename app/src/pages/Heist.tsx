@@ -81,7 +81,7 @@ export function HeistPage() {
         <div className="stack loose">
           <Kicker tone="gold">An open invitation</Kicker>
           <h1 className="t-brand-xl x-title">Steal this penguin</h1>
-          <p className="body-lg">A Nest holds this penguin{h?.prize ? <> and <b>{okb(h.prize)} OKB</b></> : ""}. Below is the private key of the wallet that opened it and pays its gas. Take it, and take everything, if you can.</p>
+          <p className="body-lg">A Nest holds this penguin{h?.prize ? <> and <b>{okb(h.prize)} OKB</b></> : ""}. Below is the private key of the wallet that opened it and paid its gas. Take it, and take everything, if you can.</p>
           <div className="panel x-leak">
             <div className="x-leak-k">Private key of the wallet, really</div>
             {deployment?.heistWalletKey ? <CopyAddress address={deployment.heistWalletKey} chars={10} label="Copy the private key" /> : <Skeleton h={20} />}
