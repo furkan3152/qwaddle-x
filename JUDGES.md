@@ -1,0 +1,64 @@
+# For judges
+
+**Qwaddle: NFTs that a stolen wallet key can't move.** A launchpad and market on X Layer. Its accounts, Nests, have no ordinary key; X Layer's own ML-DSA-65 and SLH-DSA checks are the only way in.
+
+中文简介：Qwaddle 是 X Layer 上的 NFT 发行与交易平台。账户（Nest）没有普通私钥，只能通过 X Layer 原生的 ML-DSA-65 与 SLH-DSA 验证来操作。即使钱包私钥被盗，NFT 也转不走。
+
+> The public address of the site goes here with the mainnet launch. Until then, the [testnet transactions](README.md#on-chain) and `npm run proof` show the same things.
+
+## One minute
+
+1. Open the site's **Heist** page. The wallet's private key is printed on it. Try to take the penguin; no wallet needed.
+2. Follow your refused attempt to the explorer.
+
+## Five minutes
+
+1. Press **Mint**. A fingerprint or a password opens your Nest on the way.
+2. On your NFT's page, ask X Layer to check its birth signature, then change one bit.
+3. Drop a few images into **Create** and launch a collection.
+4. Run the proof. Node 22, no wallet, no key:
+
+```bash
+git clone https://github.com/furkan3152/qwaddle-x && cd qwaddle-x && npm install
+npm run proof
+```
+
+```
+ok    refused   an ordinary wallet signature (the Nest has no use for ECDSA)
+ok    refused   a valid signature by someone else's ML-DSA key
+ok    refused   the owner's signature with one bit changed
+ok    refused   the owner's signature on different calls
+ok    accepted  the owner's ML-DSA-65 signature  (48196 gas)
+ok    refused   the same signature a second time
+ok    accepted  the SLH-DSA recovery key, starting a recovery  (106148 gas)
+ok    yes  an official X Layer post-quantum account
+ok    no   a fresh ordinary wallet
+ok    no   a contract that is no such account (X Layer's own register)
+```
+
+Our account code runs here against X Layer mainnet's real precompiles, policy and register. The ordinary signature is refused for its size before any precompile is asked; the wrong and altered ML-DSA signatures are refused by the precompile.
+
+## Against the criteria
+
+| Criterion | What we bring | Check it |
+| --- | --- | --- |
+| Commercialization | Token communities launch for their own holders; collectors hold for years. 2.5% of paid mints and 1% of sales, taken in the contract, fixed for ever | [`Qwaddle.sol`](contracts/src/Qwaddle.sol) · [Who pays](README.md#who-it-is-for-and-who-pays) |
+| Users and on-chain activity | Nothing to install or buy before the first mint. A counter reads what others did from the chain and leaves our accounts out | `npm run usage` · [`usage.ts`](contracts/scripts/usage.ts) |
+| Post-quantum integration | Both precompiles, OKX's SDK, OKX's post-quantum accounts, `EoaPolicy` and PQSBT, each doing a job | [Table](README.md#post-quantum-integration) · [`Nest.sol`](contracts/src/pq/Nest.sol) · [`XLayerAccounts.sol`](contracts/src/pq/XLayerAccounts.sol) |
+| Completeness and experience | Launch, mint, list, buy, send, recover and the heist work end to end | [CI](https://github.com/furkan3152/qwaddle-x/actions) · [`flow.mjs`](app/e2e/flow.mjs) walks it all in a browser |
+
+## Facts
+
+| | |
+| --- | --- |
+| Addresses and transactions | [README, On chain](README.md#on-chain) |
+| New in this event | All account, market, launch and heist contracts, the site and the gas server |
+| Reused | Penguin art, visual style, the on-chain pixel format. [Before and after](README.md#built-during-the-event) |
+| Team | Furkan Akdoğan, solo |
+
+## What we do not claim
+
+- No third-party audit.
+- The wallet that pays gas, X Layer's sequencer and bridge, and this site's HTTPS are not post-quantum.
+- Transactions in our tables are our own tests, not users.
+- A Nest is not a person. One person can open several.
