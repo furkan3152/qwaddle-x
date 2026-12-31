@@ -2,7 +2,7 @@
 
 **NFTs that a stolen wallet key can't move.** A launchpad and marketplace on X Layer where every collection starts, trades and earns under post-quantum signatures that X Layer itself verifies.
 
-<!-- LINKS -->
+> **Status:** complete on a local chain, and the account code is checked against mainnet's real precompiles. Not deployed to X Layer yet; the live site, addresses and transactions will be listed here when they exist.
 
 ## For judges
 
@@ -82,7 +82,7 @@ An earlier Qwaddle ran on Robinhood Chain. Its Genesis mint was cancelled on 18 
 
 ## On chain
 
-<!-- CONTRACTS -->
+Nothing is deployed yet. Addresses and example transactions, including a refused theft, go here with the deployment.
 
 ## Who it is for, and who pays
 
