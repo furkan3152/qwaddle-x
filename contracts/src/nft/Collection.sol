@@ -6,42 +6,49 @@ import {IERC2981} from "@openzeppelin/contracts/interfaces/IERC2981.sol";
 import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {Qwaddle} from "../Qwaddle.sol";
-import {PixelLayers, SSTORE2} from "./PixelLayers.sol";
-import {PixelRenderer} from "./PixelRenderer.sol";
+import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
+import {Art} from "../art/Art.sol";
+import {SSTORE2} from "../art/SSTORE2.sol";
+import {Text} from "../art/Text.sol";
 
 /**
  * @title Collection
- * @notice A 32x32 pixel collection whose art lives in contract code, minted only into
- *         quantum-safe accounts.
+ * @notice An NFT collection minted only into quantum-safe accounts, with its art on X Layer.
  *
- * Every token carries its quantum history. It starts Unbroken; if it is ever moved to an
- * account an ordinary key can control, it becomes Broken for good. An ordinary ERC-721
- * otherwise: owners may send it anywhere, and that choice is what the mark records.
+ * The art comes from one of three contracts: Layers combines 32x32 pixel layers at random,
+ * Gallery keeps finished images on chain, Remote points to metadata that already lives on IPFS.
+ * Once the collection is sealed its art cannot change.
+ *
+ * Every token carries its quantum history. It starts Unbroken; if an account or an operator that
+ * an ordinary key can control ever holds or moves it, it becomes Broken for good. An ordinary
+ * ERC-721 otherwise: owners may send it anywhere, and that choice is what the mark records.
  */
 contract Collection is ERC721, IERC2981 {
-    using Strings for uint256;
-
     struct Config {
         string name;
         string symbol;
         string description;
+        string link; // https address of the creator's own page, or empty
+        uint8 art; // 0 Layers, 1 Gallery, 2 Remote
+        bool shuffled; // Gallery and Remote: hand the art out in random order
         uint32 maxSupply;
         uint32 reserve; // free tokens for the creator, at most 10% of maxSupply
-        uint32 perAccount;
         uint16 royaltyBps;
-        uint96 price;
         address payout; // receives mint income and royalties
-        Schedule schedule;
+        Terms terms;
     }
 
-    /// Unix times; 0 means that door stays shut.
-    struct Schedule {
+    /// Who may mint, from when, for how much. The creator can change these at any time; a minter
+    /// always sends the exact price, so a change in flight can stop a mint but not overcharge it.
+    struct Terms {
         bytes32 passRoot; // Merkle root of the addresses that hold a mint pass
         uint40 passStart;
-        uint40 badgeStart; // holders of X Layer's PQSBT, and wallets that switched off their old key
+        uint40 badgeStart; // PQSBT holders, official post-quantum accounts and upgraded wallets
         uint40 publicStart;
+        uint32 perAccount;
+        uint96 earlyPrice; // for everyone who comes through one of the first two doors
+        uint96 publicPrice;
     }
 
     /**
@@ -56,36 +63,24 @@ contract Collection is ERC721, IERC2981 {
         bytes signature;
     }
 
-    struct Trait {
-        string name;
-        uint16 weight;
-        address layer;
-    }
-
-    struct Category {
-        string name;
-        uint32 totalWeight;
-        Trait[] traits;
-    }
-
     uint256 public constant MAX_SUPPLY = 10_000;
-    uint256 internal constant MAX_CATEGORIES = 16;
-    uint256 internal constant MAX_TRAITS = 64;
     /// EIP-2935: X Layer keeps the last 8191 block hashes (over two hours) in this contract.
     address internal constant HASH_HISTORY = 0x0000F90827F1C53a10cb7A02335B175320002935;
     uint256 internal constant HASH_WINDOW = 8191;
 
-    PixelRenderer public immutable renderer;
+    Art public immutable layers;
+    Art public immutable gallery;
+    Art public immutable remote;
 
     Qwaddle public qwaddle;
     address public creator;
     address public payout;
     uint32 public maxSupply;
     uint32 public reserve;
-    uint32 public perAccount;
     uint16 public royaltyBps;
     bool public isSealed;
-    uint96 public price;
+    Art public art;
+    bool public shuffled;
     uint32 public totalMinted;
     uint32 public reserveMinted;
     /// Tokens 1..revealed have their final art.
@@ -94,12 +89,11 @@ contract Collection is ERC721, IERC2981 {
     uint32 private _redrawUpTo;
     uint40 private _redrawBlock;
 
-    Schedule public schedule;
+    Terms public terms;
     string private _name;
     string private _symbol;
     string public description;
-    bytes public palette;
-    Category[] private _categories;
+    string public link;
     address[] private _lists; // pieces of the published pass list
 
     mapping(address => uint256) public mintedBy;
@@ -107,18 +101,21 @@ contract Collection is ERC721, IERC2981 {
     mapping(uint256 => uint256) private _drawBlock;
     mapping(uint256 => bytes32) private _seed;
     mapping(uint256 => bool) private _broken;
+    uint256 private _slots; // copies of art to hand out, fixed at the seal
+    mapping(uint256 => uint256) private _slot; // of a token, plus one
+    mapping(uint256 => uint256) private _swapped; // the part of the deck that has moved, plus one
     /// How many times a token has changed hands. The market uses it to retire old listings.
     mapping(uint256 => uint256) public moves;
 
     event Broken(uint256 indexed tokenId, address indexed to);
     event Revealed(uint256 indexed tokenId, bytes32 seed);
     event Sealed();
-    event ScheduleChanged(Schedule schedule);
+    event TermsChanged(Terms terms);
+    event SupplyReduced(uint256 maxSupply);
 
     error AlreadyInitialized();
     error BadConfig();
-    error BadText();
-    error BadTraits();
+    error ArtNotReady();
     error NotCreator();
     error IsSealed();
     error NotSealed();
@@ -142,85 +139,71 @@ contract Collection is ERC721, IERC2981 {
         _;
     }
 
-    constructor(PixelRenderer renderer_) ERC721("", "") {
-        renderer = renderer_;
+    constructor(Art layers_, Art gallery_, Art remote_) ERC721("", "") {
+        layers = layers_;
+        gallery = gallery_;
+        remote = remote_;
         creator = address(1); // the implementation itself can never be initialized
     }
 
     function initialize(Qwaddle qwaddle_, address creator_, Config calldata c) external {
         if (creator != address(0)) revert AlreadyInitialized();
-        _checkText(bytes(c.name), 1, 48);
-        _checkText(bytes(c.symbol), 1, 12);
-        _checkText(bytes(c.description), 0, 500);
+        Text.check(bytes(c.name), 1, 48);
+        Text.check(bytes(c.symbol), 1, 12);
         if (c.maxSupply == 0 || c.maxSupply > MAX_SUPPLY || uint256(c.reserve) * 10 > c.maxSupply) revert BadConfig();
-        if (c.perAccount == 0 || c.royaltyBps > qwaddle_.MAX_ROYALTY_BPS() || c.payout == address(0)) revert BadConfig();
+        if (c.art > 2 || c.royaltyBps > qwaddle_.MAX_ROYALTY_BPS() || c.payout == address(0)) revert BadConfig();
         qwaddle = qwaddle_;
         creator = creator_;
         payout = c.payout;
         maxSupply = c.maxSupply;
         reserve = c.reserve;
-        perAccount = c.perAccount;
         royaltyBps = c.royaltyBps;
-        price = c.price;
-        schedule = c.schedule;
+        art = c.art == 0 ? layers : c.art == 1 ? gallery : remote;
+        shuffled = c.shuffled;
+        _setTerms(c.terms);
         _name = c.name;
         _symbol = c.symbol;
-        description = c.description;
+        _setAbout(c.description, c.link);
     }
 
     // -------------------------------------------------------------- creator
 
-    function setPalette(bytes calldata rgb) external setup {
-        if (palette.length != 0 || rgb.length == 0 || rgb.length % 3 != 0 || rgb.length > 3 * PixelLayers.MAX_PALETTE) {
-            revert BadTraits();
-        }
-        palette = rgb;
-    }
-
-    function addCategory(string calldata name_) external setup {
-        if (_categories.length == MAX_CATEGORIES) revert BadTraits();
-        _checkText(bytes(name_), 1, 32);
-        // "Quantum history" is written by this contract alone. Nobody may add a look-alike trait.
-        if (_startsWithQuantum(bytes(name_))) revert BadText();
-        _categories.push().name = name_;
-    }
-
-    function addTraits(uint256 c, string[] calldata names, uint16[] calldata weights, bytes[] calldata layers)
-        external
-        setup
-    {
-        if (palette.length == 0 || names.length != weights.length || names.length != layers.length) revert BadTraits();
-        Category storage cat = _categories[c];
-        if (cat.traits.length + names.length > MAX_TRAITS) revert BadTraits();
-        uint256 colours = palette.length / 3;
-        for (uint256 i = 0; i < names.length; ++i) {
-            _checkText(bytes(names[i]), 1, 32);
-            if (weights[i] == 0) revert BadTraits();
-            PixelLayers.validate(layers[i], colours);
-            cat.traits.push(Trait(names[i], weights[i], SSTORE2.write(layers[i])));
-            cat.totalWeight += weights[i];
-        }
-    }
-
     /// @notice Freezes the art forever. Nothing can be minted before this.
     function seal() external setup {
-        if (_categories.length == 0) revert BadTraits();
-        for (uint256 i = 0; i < _categories.length; ++i) {
-            if (_categories[i].traits.length == 0) revert BadTraits();
-        }
+        if (!art.isReady(address(this), maxSupply)) revert ArtNotReady();
+        _slots = maxSupply;
         isSealed = true;
         emit Sealed();
     }
 
-    /// @notice The creator can open and close doors and add passes. Supply, price, reserve and
-    ///         art cannot change.
-    function setSchedule(Schedule calldata s) external onlyCreator {
-        schedule = s;
-        emit ScheduleChanged(s);
+    /// @notice Opens and closes doors, sets prices and the limit per account.
+    function setTerms(Terms calldata t) external onlyCreator {
+        _setTerms(t);
+    }
+
+    function setAbout(string calldata description_, string calldata link_) external onlyCreator {
+        _setAbout(description_, link_);
+    }
+
+    /// @notice Where mint income and royalties go from now on.
+    function setPayout(address payout_) external onlyCreator {
+        if (payout_ == address(0)) revert BadConfig();
+        payout = payout_;
+    }
+
+    /// @notice Ends the mint early or makes it smaller. The supply can never grow. Whatever does not
+    ///         fit any more is taken from the creator's own reserve.
+    function reduceSupply(uint32 newMax) external onlyCreator {
+        if (!isSealed || newMax >= maxSupply || newMax < totalMinted || newMax == 0) revert BadConfig();
+        uint32 room = newMax - totalMinted;
+        if (reserve - reserveMinted > room) reserve = reserveMinted + room;
+        maxSupply = newMax;
+        emit SupplyReduced(newMax);
     }
 
     /// @notice Publishes the addresses behind `passRoot`, 20 bytes each and in the tree's input order,
-    ///         so every holder can find their proof without anyone's server. Several calls add up.
+    ///         so every holder can find their proof without anyone's server. Several calls add up. Not
+    ///         checked here: a reader rebuilds the root and compares it with `passRoot`.
     function publishList(bytes calldata addresses) external onlyCreator {
         if (addresses.length == 0 || addresses.length % 20 != 0) revert BadConfig();
         _lists.push(SSTORE2.write(addresses));
@@ -252,10 +235,10 @@ contract Collection is ERC721, IERC2981 {
     ///         ML-DSA-65 signature X Layer itself has just verified.
     function mint(uint256 quantity, Pass calldata pass) external payable {
         if (!qwaddle.isQuantumSafe(msg.sender)) revert NotQuantumSafe();
-        _enter(pass);
-        if (quantity == 0 || mintedBy[msg.sender] + quantity > perAccount) revert AccountLimit();
+        uint256 price = _enter(pass);
+        if (quantity == 0 || mintedBy[msg.sender] + quantity > terms.perAccount) revert AccountLimit();
         if (totalMinted + quantity > maxSupply - (reserve - reserveMinted)) revert SoldOut();
-        if (msg.value != uint256(price) * quantity) revert WrongPayment();
+        if (msg.value != price * quantity) revert WrongPayment();
         mintedBy[msg.sender] += quantity;
         _mintTo(msg.sender, quantity, price);
         if (msg.value != 0) {
@@ -266,18 +249,23 @@ contract Collection is ERC721, IERC2981 {
         }
     }
 
-    function _enter(Pass calldata pass) private {
-        Schedule memory s = schedule;
-        if (_open(s.publicStart)) return;
+    /// Finds the door the caller may use and returns its price. A pass is used even when the public
+    /// door is open, because its holder may pay less.
+    function _enter(Pass calldata pass) private returns (uint256 price) {
+        Terms memory t = terms;
         if (pass.holder == address(0)) {
-            if (_open(s.badgeStart) && qwaddle.hasUpgradedWallet(msg.sender)) return;
+            if (_open(t.publicStart)) return t.publicPrice;
+            // Official post-quantum accounts and upgraded wallets are guests of the badge door themselves.
+            if (_open(t.badgeStart) && !qwaddle.nests().isNest(msg.sender)) return t.earlyPrice;
             revert NotOpen();
         }
         bytes32 leaf = keccak256(bytes.concat(keccak256(abi.encode(pass.holder))));
-        bool listed = _open(s.passStart) && MerkleProof.verifyCalldata(pass.proof, s.passRoot, leaf);
-        if (!listed && !(_open(s.badgeStart) && qwaddle.hasBadge(pass.holder))) revert BadPass();
-        if (passUsed[pass.holder] || ECDSA.recover(passDigest(msg.sender), pass.signature) != pass.holder) revert BadPass();
+        bool listed = _open(t.passStart) && MerkleProof.verifyCalldata(pass.proof, t.passRoot, leaf);
+        if (!listed && !(_open(t.badgeStart) && qwaddle.hasBadge(pass.holder))) revert BadPass();
+        if (passUsed[pass.holder]) revert BadPass();
+        if (pass.holder != msg.sender && ECDSA.recover(passDigest(msg.sender), pass.signature) != pass.holder) revert BadPass();
         passUsed[pass.holder] = true;
+        return t.earlyPrice;
     }
 
     /// @notice What a pass holder signs (as a personal message) to let `account` use the pass.
@@ -296,7 +284,7 @@ contract Collection is ERC721, IERC2981 {
     function _mintTo(address to, uint256 quantity, uint256 unitPrice) private {
         if (!isSealed) revert NotSealed();
         if (!qwaddle.isQuantumSafe(to)) revert NotQuantumSafe();
-        _settle(4);
+        _settle(2);
         uint256 id = totalMinted;
         for (uint256 i = 0; i < quantity; ++i) {
             _drawBlock[++id] = block.number + 1;
@@ -313,8 +301,8 @@ contract Collection is ERC721, IERC2981 {
         _settle(max);
     }
 
-    /// Art comes from the hash of the block after the mint, so nobody, including the minter's
-    /// own batch, can know it in time to back out. If a token waits past the hash window, all
+    /// Art comes from the hash of the block after the mint, so no minter can know it in
+    /// time to back out. (X Layer's sequencer, which builds that block, is the exception.) If a token waits past the hash window, all
     /// waiting tokens draw again from the next block.
     function _settle(uint256 max) private {
         uint256 id = revealed;
@@ -332,9 +320,20 @@ contract Collection is ERC721, IERC2981 {
             ++id;
             bytes32 seed = keccak256(abi.encode(h, address(this), id));
             _seed[id] = seed;
+            if (art != layers) _slot[id] = _deal(id, seed) + 1;
             emit Revealed(id, seed);
         }
         revealed = uint32(id);
+    }
+
+    /// Deals token `id` one copy of the art that nobody has yet: a shuffle, one card at a time.
+    function _deal(uint256 id, bytes32 seed) private returns (uint256 slot) {
+        if (!shuffled) return id - 1;
+        uint256 last = _slots - id;
+        uint256 pick = uint256(keccak256(abi.encode(seed, "slot"))) % (last + 1);
+        slot = _swapped[pick] == 0 ? pick : _swapped[pick] - 1;
+        if (pick != last) _swapped[pick] = _swapped[last] == 0 ? last + 1 : _swapped[last];
+        delete _swapped[last];
     }
 
     function drawBlockOf(uint256 id) public view returns (uint256 b) {
@@ -362,10 +361,11 @@ contract Collection is ERC721, IERC2981 {
         if (from == address(0)) return from;
         ++moves[tokenId];
         // A Nest counts only once it is deployed: before that nobody can tell what the address is.
-        // The sender is asked too: an upgraded wallet may have switched its old key back on.
-        if (!_broken[tokenId] && !(qwaddle.isQuantumSafe(to) && qwaddle.isQuantumSafe(from))) {
-            _breakHistory(tokenId, to);
-        }
+        // Three parties count: who gives, who receives, and who presses the button. The giver may be
+        // an upgraded wallet that switched its old key back on, and an approved operator may be an
+        // ordinary wallet. The market only acts on a listing its quantum-safe seller made.
+        bool safe = _safe(to) && _safe(from) && (msg.sender == from || msg.sender == address(qwaddle.market()) || _safe(msg.sender));
+        if (!safe && !_broken[tokenId]) _breakHistory(tokenId, to);
         // The market writes its own entry for a sale.
         if (msg.sender != address(qwaddle.market())) {
             qwaddle.record(Qwaddle.Kind.Transfer, address(this), tokenId, !_broken[tokenId], from, to, 0);
@@ -377,6 +377,10 @@ contract Collection is ERC721, IERC2981 {
     function report(uint256 tokenId) external {
         address holder = _requireOwned(tokenId);
         if (!_broken[tokenId] && !qwaddle.isQuantumSafe(holder)) _breakHistory(tokenId, holder);
+    }
+
+    function _safe(address who) private view returns (bool) {
+        return qwaddle.isQuantumSafe(who);
     }
 
     function _breakHistory(uint256 tokenId, address holder) private {
@@ -394,23 +398,12 @@ contract Collection is ERC721, IERC2981 {
         return _symbol;
     }
 
-    function categoryCount() external view returns (uint256) {
-        return _categories.length;
-    }
-
-    function category(uint256 c) external view returns (Category memory) {
-        return _categories[c];
-    }
-
-    function layer(uint256 c, uint256 t) external view returns (bytes memory) {
-        return SSTORE2.read(_categories[c].traits[t].layer);
-    }
-
     struct Token {
         address owner;
         uint32 moves;
         bool unbroken;
         bytes32 seed; // 0 while the art waits for its block
+        uint32 slot; // Gallery and Remote: which copy it was dealt, plus one
     }
 
     /// @notice Everything about tokens `from`..`to` in one call; the site draws them from this.
@@ -419,45 +412,34 @@ contract Collection is ERC721, IERC2981 {
         if (from == 0 || from > to) return out;
         out = new Token[](to + 1 - from);
         for (uint256 i = from; i <= to; ++i) {
-            out[i - from] = Token(_ownerOf(i), uint32(moves[i]), isUnbroken(i), _seed[i]);
+            bool unbroken;
+            // If X Layer's own contracts stop answering, show the token as not proven, not an error.
+            try this.isUnbroken(i) returns (bool u) {
+                unbroken = u;
+            } catch {}
+            out[i - from] = Token(_ownerOf(i), uint32(moves[i]), unbroken, _seed[i], uint32(_slot[i]));
         }
     }
 
-    /// @notice Trait index per category. Reverts while the token waits for its block.
-    function traitsOf(uint256 tokenId) public view returns (uint256[] memory idx) {
-        _requireOwned(tokenId);
+    /// @notice Reverts while the token waits for its block.
+    function tokenURI(uint256 tokenId) public view override returns (string memory) {
+        bool unbroken = isUnbroken(tokenId);
         bytes32 seed = _seed[tokenId];
         if (seed == 0) revert NotRevealed();
-        idx = new uint256[](_categories.length);
-        for (uint256 c = 0; c < idx.length; ++c) {
-            Category storage cat = _categories[c];
-            uint256 r = uint256(keccak256(abi.encode(seed, c))) % cat.totalWeight;
-            uint256 t;
-            while (r >= cat.traits[t].weight) {
-                r -= cat.traits[t].weight;
-                ++t;
-            }
-            idx[c] = t;
-        }
+        uint256 slot = art == layers ? 0 : _slot[tokenId] - 1;
+        return art.tokenURI(address(this), Art.Token(_name, description, tokenId, seed, slot, unbroken));
     }
 
-    function imageOf(uint256 tokenId) external view returns (string memory) {
-        (,, bytes[] memory layers) = _resolve(traitsOf(tokenId), 0);
-        return renderer.svg(layers, palette);
-    }
-
-    function tokenURI(uint256 tokenId) public view override returns (string memory) {
-        _requireOwned(tokenId);
-        (string[] memory cats, string[] memory names, bytes[] memory layers) = _resolve(traitsOf(tokenId), 1);
-        cats[cats.length - 1] = "Quantum history";
-        names[names.length - 1] = isUnbroken(tokenId) ? "Unbroken" : "Broken";
-        return renderer.tokenURI(string.concat(_name, " #", tokenId.toString()), description, cats, names, layers, palette);
-    }
-
-    /// @notice Collection metadata; the image stacks the first trait of every category.
+    /// @notice Collection metadata.
     function contractURI() external view returns (string memory) {
-        (,, bytes[] memory layers) = _resolve(new uint256[](_categories.length), 0);
-        return renderer.contractURI(_name, description, layers, palette);
+        return string.concat(
+            "data:application/json;base64,",
+            Base64.encode(
+                abi.encodePacked(
+                    '{"name":"', _name, '","description":"', description, '","external_link":"', link, '","image":"', art.cover(address(this)), '"}'
+                )
+            )
+        );
     }
 
     function royaltyInfo(uint256, uint256 salePrice) external view returns (address, uint256) {
@@ -468,39 +450,18 @@ contract Collection is ERC721, IERC2981 {
         return id == type(IERC2981).interfaceId || super.supportsInterface(id);
     }
 
-    function _resolve(uint256[] memory idx, uint256 extra)
-        private
-        view
-        returns (string[] memory cats, string[] memory names, bytes[] memory layers)
-    {
-        cats = new string[](idx.length + extra);
-        names = new string[](idx.length + extra);
-        layers = new bytes[](idx.length);
-        for (uint256 c = 0; c < idx.length; ++c) {
-            Trait storage t = _categories[c].traits[idx[c]];
-            cats[c] = _categories[c].name;
-            names[c] = t.name;
-            layers[c] = SSTORE2.read(t.layer);
-        }
+    function _setTerms(Terms calldata t) private {
+        if (t.perAccount == 0) revert BadConfig();
+        terms = t;
+        emit TermsChanged(t);
     }
 
-    function _startsWithQuantum(bytes memory s) private pure returns (bool) {
-        bytes memory q = "quantum";
-        uint256 i;
-        while (i < s.length && s[i] == " ") ++i;
-        if (s.length - i < q.length) return false;
-        for (uint256 k = 0; k < q.length; ++k) {
-            if (s[i + k] | 0x20 != q[k]) return false;
-        }
-        return true;
-    }
-
-    /// Printable ASCII without '"' and '\', so text can go into JSON as it is.
-    function _checkText(bytes memory s, uint256 min, uint256 max) private pure {
-        if (s.length < min || s.length > max) revert BadText();
-        for (uint256 i = 0; i < s.length; ++i) {
-            bytes1 ch = s[i];
-            if (ch < 0x20 || ch > 0x7e || ch == '"' || ch == "\\") revert BadText();
-        }
+    /// The site turns `link_` into a real link, so only https is allowed.
+    function _setAbout(string calldata description_, string calldata link_) private {
+        Text.check(bytes(description_), 0, 1000);
+        Text.check(bytes(link_), 0, 200);
+        if (bytes(link_).length != 0 && (bytes(link_).length < 12 || bytes8(bytes(link_)) != "https://")) revert BadConfig();
+        description = description_;
+        link = link_;
     }
 }

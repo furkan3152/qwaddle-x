@@ -5,11 +5,7 @@ import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {NestFactory} from "./pq/NestFactory.sol";
 import {Collection} from "./nft/Collection.sol";
 import {Market} from "./market/Market.sol";
-
-/// X Layer's own record of wallets that switched off their old (ECDSA) key.
-interface IEoaPolicy {
-    function isEoaSignDisabled(address account) external view returns (bool);
-}
+import {IAccountRegistry, IEoaPolicy, XLayerAccounts} from "./pq/XLayerAccounts.sol";
 
 /**
  * @title Qwaddle
@@ -19,7 +15,7 @@ interface IEoaPolicy {
  * It has no owner. Fees go to `treasury`, fixed at deployment; ours is itself a Nest, so
  * not even Qwaddle's own income can be moved with an ordinary key.
  */
-contract Qwaddle {
+contract Qwaddle is XLayerAccounts {
     enum Kind {
         Mint,
         Transfer,
@@ -37,6 +33,7 @@ contract Qwaddle {
         address from;
         uint96 price;
         address to;
+        uint48 blockNumber; // where to find the transaction, and in it the signature
     }
 
     uint256 public constant MINT_FEE_BPS = 250;
@@ -44,7 +41,6 @@ contract Qwaddle {
     uint256 public constant MAX_ROYALTY_BPS = 1000;
 
     NestFactory public immutable nests;
-    IEoaPolicy public immutable policy;
     /// X Layer's post-quantum badge (PQSBT). Zero where it does not exist (testnet).
     address public immutable badge;
     address public immutable treasury;
@@ -64,9 +60,17 @@ contract Qwaddle {
     error NotQuantumSafe();
     error NotWriter();
 
-    constructor(NestFactory nests_, IEoaPolicy policy_, address badge_, address treasury_, address implementation_) {
+    constructor(
+        NestFactory nests_,
+        IEoaPolicy policy_,
+        IAccountRegistry registry_,
+        address validatorA_,
+        address validatorB_,
+        address badge_,
+        address treasury_,
+        address implementation_
+    ) XLayerAccounts(policy_, registry_, validatorA_, validatorB_) {
         nests = nests_;
-        policy = policy_;
         badge = badge_;
         treasury = treasury_;
         collectionImplementation = implementation_;
@@ -75,19 +79,10 @@ contract Qwaddle {
 
     // -------------------------------------------------------- who is safe
 
-    /// @notice True if no ECDSA key can move what `who` holds: a Nest, or a wallet that has
-    ///         switched off its old key in X Layer's EoaPolicy.
+    /// @notice True for a Nest, an official X Layer post-quantum account, or an ordinary wallet that
+    ///         switched its old key off. The last two can change, so this is asked every time.
     function isQuantumSafe(address who) public view returns (bool) {
-        return nests.isNest(who) || hasUpgradedWallet(who);
-    }
-
-    /// @notice True while `who` has its old key switched off. Owners can switch it back on, so this
-    ///         is asked every time, never remembered.
-    function hasUpgradedWallet(address who) public view returns (bool) {
-        // Upgraded wallets are ordinary addresses that delegate through EIP-7702. A contract that got
-        // itself onto the list would prove nothing about who controls it.
-        bytes memory code = who.code;
-        return code.length == 23 && bytes3(code) == 0xef0100 && policy.isEoaSignDisabled(who);
+        return nests.isNest(who) || isOfficialAccount(who) || hasUpgradedWallet(who);
     }
 
     /// @notice True if `who` holds X Layer's post-quantum badge. It says the owner took part, not
@@ -140,7 +135,8 @@ contract Qwaddle {
                 unbroken: unbroken,
                 from: from,
                 price: uint96(price),
-                to: to
+                to: to,
+                blockNumber: uint48(block.number)
             })
         );
         if (kind == Kind.Mint) {

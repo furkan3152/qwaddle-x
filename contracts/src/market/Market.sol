@@ -38,6 +38,8 @@ contract Market is ReentrancyGuard {
 
     event Listed(uint256 indexed id, address indexed collection, uint256 indexed tokenId, address seller, uint256 price);
     event Cancelled(uint256 indexed id);
+    /// A receiver refused its OKB; the amount waits in `owed`.
+    event Owed(address indexed to, uint256 amount);
     event Sold(uint256 indexed id, address indexed buyer, address indexed to, uint256 price, uint256 royalty, uint256 fee);
 
     error NotQuantumSafe();
@@ -48,17 +50,25 @@ contract Market is ReentrancyGuard {
     error NotLive();
     error WrongPayment();
     error SendFailed();
+    error BadReceiver();
 
     constructor(Qwaddle qwaddle_) {
         qwaddle = qwaddle_;
     }
 
+    /// @notice Offers `tokenId` for `price` OKB, for 60 days. The NFT stays with the caller, who must
+    ///         have approved this contract for it. Listing again replaces the earlier listing.
     function list(address collection, uint256 tokenId, uint256 price) external returns (uint256 id) {
         if (!qwaddle.isCollection(collection)) revert NotOurs();
         if (!qwaddle.isQuantumSafe(msg.sender)) revert NotQuantumSafe();
         if (IERC721(collection).ownerOf(tokenId) != msg.sender) revert NotOwner();
         if (!_approved(collection, tokenId, msg.sender)) revert NotApproved();
         if (price == 0 || price > type(uint96).max) revert BadPrice();
+        uint256 old = listingOf[collection][tokenId];
+        if (old != 0) {
+            delete listings[old];
+            emit Cancelled(old);
+        }
         id = ++listingCount;
         listings[id] = Listing(collection, uint96(price), msg.sender, uint32(tokenId), uint40(block.timestamp), _moves(collection, tokenId));
         listingOf[collection][tokenId] = id;
@@ -66,6 +76,7 @@ contract Market is ReentrancyGuard {
         qwaddle.record(Qwaddle.Kind.List, collection, tokenId, _unbroken(collection, tokenId), msg.sender, address(0), price);
     }
 
+    /// @notice Takes the caller's own listing off the market.
     function cancel(uint256 id) external {
         Listing memory l = listings[id];
         if (l.seller != msg.sender) revert NotOwner();
@@ -89,6 +100,8 @@ contract Market is ReentrancyGuard {
         Listing memory l = listings[id];
         if (!isLive(id)) revert NotLive();
         if (msg.value != l.price) revert WrongPayment();
+        // Selling to oneself would only inflate the volume, and this contract could never give an NFT back.
+        if (to == l.seller || to == address(this)) revert BadReceiver();
         _close(id, l);
 
         IERC721(l.collection).transferFrom(l.seller, to, l.tokenId);
@@ -113,6 +126,7 @@ contract Market is ReentrancyGuard {
             && _approved(l.collection, l.tokenId, l.seller);
     }
 
+    /// @notice Sends the caller the OKB that could not be delivered to it, to an address it chooses.
     function withdrawOwed(address to) external nonReentrant {
         uint256 amount = owed[msg.sender];
         owed[msg.sender] = 0;
@@ -142,6 +156,9 @@ contract Market is ReentrancyGuard {
     function _pay(address to, uint256 amount) private {
         if (amount == 0) return;
         (bool ok,) = to.call{value: amount, gas: 100_000}("");
-        if (!ok) owed[to] += amount;
+        if (!ok) {
+            owed[to] += amount;
+            emit Owed(to, amount);
+        }
     }
 }

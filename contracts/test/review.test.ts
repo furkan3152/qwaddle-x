@@ -79,8 +79,8 @@ describe("Review: fixed", () => {
     const w = await world();
     const creator = await w.openNest(1);
     const c = await w.launch(creator, {}, false);
-    for (const name of ["Quantum history", "QUANTUM History", "  quantum history"]) await assert.rejects(creator.run([w.call(c, "addCategory", [name])]));
-    await creator.run([w.call(c, "addCategory", ["Hat"])]);
+    for (const name of ["Quantum history", "QUANTUM History", "  quantum history", "- Quantum history", "Broken? quantum"]) await assert.rejects(creator.run([w.call(w.layers, "addCategory", [c.address, name])]));
+    await creator.run([w.call(w.layers, "addCategory", [c.address, "Feather"])]);
   });
 
   it("a recovery signed before the main key changed is void", async () => {

@@ -8,8 +8,8 @@ describe("Minting", () => {
     const w = await world();
     const c = await w.launch(await w.openNest(1));
     await w.viem.assertions.revertWithCustomError(c.write.mint([1n, NO_PASS], { account: w.alice.account }), c, "NotQuantumSafe");
-    const cfg = { name: "A", symbol: "A", description: "", maxSupply: 1, reserve: 0, perAccount: 1, royaltyBps: 0, price: 0n,
-      payout: w.bob.account.address, schedule: { passRoot: zeroHash, passStart: 0, badgeStart: 0, publicStart: 1 } };
+    const { schedule, perAccount, price, earlyPrice, ...rest } = w.DEFAULTS;
+    const cfg = { ...rest, terms: w.terms({ schedule, perAccount, price, earlyPrice }) };
     await w.viem.assertions.revertWithCustomError(w.hub.write.createCollection([cfg]), w.hub, "NotQuantumSafe");
   });
 
@@ -90,16 +90,15 @@ describe("Minting", () => {
 
   it("art and terms are frozen once sealed", async () => {
     const w = await world();
+    const { schedule, perAccount, price, earlyPrice, ...rest } = w.DEFAULTS;
     const creator = await w.openNest(1);
     const c = await w.launch(creator, {}, false);
     const n = await w.openNest(2);
     await w.viem.assertions.revertWithCustomError(n.run([w.call(c, "mint", [1n, NO_PASS])]), c, "NotSealed");
     await w.viem.assertions.revertWithCustomError(n.run([w.call(c, "seal")]), c, "NotCreator");
     await creator.run([w.call(c, "seal")]);
-    await w.viem.assertions.revertWithCustomError(creator.run([w.call(c, "addCategory", ["Late"])]), c, "IsSealed");
-    await w.viem.assertions.revertWithCustomError(c.write.initialize([w.hub.address, w.alice.account.address, {
-      name: "A", symbol: "A", description: "", maxSupply: 1, reserve: 0, perAccount: 1, royaltyBps: 0, price: 0n,
-      payout: w.bob.account.address, schedule: { passRoot: zeroHash, passStart: 0, badgeStart: 0, publicStart: 1 } }]), c, "AlreadyInitialized");
+    await w.viem.assertions.revertWithCustomError(creator.run([w.call(w.layers, "addCategory", [c.address, "Late"])]), w.layers, "IsSealed");
+    await w.viem.assertions.revertWithCustomError(c.write.initialize([w.hub.address, w.alice.account.address, { ...rest, terms: w.terms({ schedule, perAccount, price, earlyPrice }) }]), c, "AlreadyInitialized");
   });
 });
 
@@ -109,7 +108,7 @@ describe("Art", () => {
     const c = await w.launch(await w.openNest(1));
     const n = await w.openNest(2);
     await n.run([w.call(c, "mint", [1n, NO_PASS])]);
-    await w.viem.assertions.revertWithCustomError(c.read.traitsOf([1n]), c, "NotRevealed");
+    await w.viem.assertions.revertWithCustomError(c.read.tokenURI([1n]), c, "NotRevealed");
     await w.networkHelpers.mine(2);
     await c.write.reveal([10n]);
     const art = await c.read.tokenURI([1n]);

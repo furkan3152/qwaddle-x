@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { executeDigest, mainKeyFrom, recoverDigest, recoveryKeyFrom, signMain, signRecovery, type Call } from "@qwaddle/nest";
+import { ACCOUNT_REGISTRY, EOA_POLICY, ML_DSA_VALIDATORS } from "@qwaddle/nest/xlayer";
 import { createPublicClient, decodeAbiParameters, encodeDeployData, encodeFunctionData, http, toBytes, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
@@ -41,10 +42,10 @@ const rescue = encodeFunctionData({
 });
 const wallet = privateKeyToAccount(generatePrivateKey());
 const tries: [string, boolean, Hex][] = [
-  ["an ordinary wallet signature (ECDSA)", false, step(main.publicKey, await wallet.sign({ hash: executeDigest(chainId, nest, calls, 0n, deadline) }))],
-  ["someone else's ML-DSA key", false, step(thief.publicKey, signMain(thief, executeDigest(chainId, nest, calls, 0n, deadline)))],
-  ["the right signature with one bit changed", false, step(main.publicKey, toHex(altered))],
-  ["the right signature on different calls", false, step(main.publicKey, sig, [{ ...calls[0], value: 1n }])],
+  ["an ordinary wallet signature (the Nest has no use for ECDSA)", false, step(main.publicKey, await wallet.sign({ hash: executeDigest(chainId, nest, calls, 0n, deadline) }))],
+  ["a valid signature by someone else's ML-DSA key", false, step(thief.publicKey, signMain(thief, executeDigest(chainId, nest, calls, 0n, deadline)))],
+  ["the owner's signature with one bit changed", false, step(main.publicKey, toHex(altered))],
+  ["the owner's signature on different calls", false, step(main.publicKey, sig, [{ ...calls[0], value: 1n }])],
   ["the owner's ML-DSA-65 signature", true, step(main.publicKey, sig)],
   ["the same signature a second time", false, step(main.publicKey, sig)],
   ["the SLH-DSA recovery key, starting a recovery", true, rescue],
@@ -57,4 +58,24 @@ tries.forEach(([what, want], i) => {
   good &&= ok[i] === want;
   console.log(`${ok[i] === want ? "ok  " : "FAIL"}  ${ok[i] ? "accepted" : "refused "}  ${what}${ok[i] ? `  (${gas[i]} gas)` : ""}`);
 });
+
+// Accounts that X Layer and OKX Wallet made, not us. They exist only on mainnet.
+if (!testnet) {
+  const probe = artifact("test/LiveProof.sol/AccountsProbe.json");
+  const official = "0xd2fa7d7a93a00979808123162fcd501845bf0e0e" as Address; // any registered one would do
+  const who: [string, boolean, Address][] = [
+    ["an official X Layer post-quantum account", true, official],
+    ["a fresh ordinary wallet", false, wallet.address],
+    ["a contract that is no such account (X Layer's own register)", false, ACCOUNT_REGISTRY],
+  ];
+  const data = encodeDeployData({
+    abi: probe.abi, bytecode: probe.bytecode, args: [EOA_POLICY, ACCOUNT_REGISTRY, ...ML_DSA_VALIDATORS, who.map((w) => w[2])],
+  });
+  const [safe] = decodeAbiParameters([{ type: "bool[]" }], (await client.call({ account: from, data })).data!);
+  console.log("\nWho Qwaddle lets hold an unbroken NFT, besides a Nest:\n");
+  who.forEach(([what, want], i) => {
+    good &&= safe[i] === want;
+    console.log(`${safe[i] === want ? "ok  " : "FAIL"}  ${safe[i] ? "yes" : "no "}  ${what}`);
+  });
+}
 if (!good) process.exit(1);

@@ -7,8 +7,8 @@ import {PixelLayers} from "./PixelLayers.sol";
 /**
  * @title PixelRenderer
  * @notice Stateless renderer: turns stacked pixel layers into an on-chain SVG and
- *         ERC-721 metadata JSON. Strings passed in must already be JSON-safe (the
- *         collection enforces that when they are stored).
+ *         ERC-721 metadata JSON. Strings passed in must already be JSON-safe; Text checks
+ *         them when they are stored.
  */
 contract PixelRenderer {
     /// SVG of `layers` drawn bottom to top. Malformed input reverts.
@@ -109,56 +109,24 @@ contract PixelRenderer {
         }
     }
 
-    /// @notice data: URI with the token's JSON metadata; categories[i] pairs with traits[i].
-    function tokenURI(
-        string memory tokenName,
-        string memory description,
-        string[] memory categories,
-        string[] memory traits,
-        bytes[] memory layers,
-        bytes memory palette
-    ) external pure returns (string memory) {
-        bytes memory attrs;
-        for (uint256 i = 0; i < categories.length; ++i) {
-            attrs = abi.encodePacked(
-                attrs,
-                i == 0 ? "" : ",",
-                '{"trait_type":"',
-                categories[i],
-                '","value":"',
-                traits[i],
-                '"}'
-            );
-        }
-        bytes memory json = abi.encodePacked(
-            '{"name":"',
-            tokenName,
-            '","description":"',
-            description,
-            '","image":"data:image/svg+xml;base64,',
-            Base64.encode(bytes(svg(layers, palette))),
-            '","attributes":[',
-            attrs,
-            "]}"
-        );
-        return string(abi.encodePacked("data:application/json;base64,", Base64.encode(json)));
+    /// @notice The stacked layers as a data: URI.
+    function picture(bytes[] memory layers, bytes memory palette) external pure returns (string memory) {
+        return string.concat("data:image/svg+xml;base64,", Base64.encode(bytes(svg(layers, palette))));
     }
 
-    /// data: URI with collection-level metadata (contractURI).
-    function contractURI(string memory name, string memory description, bytes[] memory previewLayers, bytes memory palette)
+    /// @notice ERC-721 metadata as a data: URI. `attributes` is the inside of the JSON array.
+    function json(string memory name, string memory description, string memory image, bytes memory attributes)
         external
         pure
         returns (string memory)
     {
-        bytes memory json = abi.encodePacked(
-            '{"name":"',
-            name,
-            '","description":"',
-            description,
-            '","image":"data:image/svg+xml;base64,',
-            Base64.encode(bytes(svg(previewLayers, palette))),
-            '"}'
+        return string.concat(
+            "data:application/json;base64,",
+            Base64.encode(
+                abi.encodePacked(
+                    '{"name":"', name, '","description":"', description, '","image":"', image, '","attributes":[', attributes, "]}"
+                )
+            )
         );
-        return string(abi.encodePacked("data:application/json;base64,", Base64.encode(json)));
     }
 }

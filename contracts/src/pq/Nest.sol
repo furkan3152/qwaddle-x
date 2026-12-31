@@ -153,6 +153,7 @@ contract Nest is ERC721Holder {
         if (k == 0) (, k) = abi.decode(Clones.fetchCloneArgs(address(this)), (bytes32, bytes32));
     }
 
+    /// @notice What the main key signs to run `calls`: EIP-712, bound to this chain and this Nest.
     function executeDigest(Call[] calldata calls, uint256 nonce_, uint256 deadline) public view returns (bytes32) {
         bytes32[] memory h = new bytes32[](calls.length);
         for (uint256 i = 0; i < calls.length; ++i) {
@@ -161,6 +162,7 @@ contract Nest is ERC721Holder {
         return _typed(keccak256(abi.encode(EXECUTE_TYPEHASH, keccak256(abi.encodePacked(h)), nonce_, deadline)));
     }
 
+    /// @notice What the recovery key signs to propose `newMainKey`.
     function recoverDigest(bytes32 newMainKey, uint256 nonce_) public view returns (bytes32) {
         return _typed(keccak256(abi.encode(RECOVER_TYPEHASH, newMainKey, nonce_)));
     }

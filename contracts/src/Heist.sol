@@ -19,7 +19,7 @@ contract Heist {
     enum Method {
         LeakedWalletKey,
         OwnQuantumKey,
-        AlteredSignature,
+        ReusedSignature,
         Other
     }
 

@@ -46,11 +46,18 @@ export async function world() {
   const badge = await viem.deployContract("BadgeStand");
   const nests = await viem.deployContract("NestFactory");
   const renderer = await viem.deployContract("PixelRenderer");
-  const implementation = await viem.deployContract("Collection", [renderer.address]);
+  const layers = await viem.deployContract("Layers", [renderer.address]);
+  const gallery = await viem.deployContract("Gallery", [renderer.address]);
+  const remote = await viem.deployContract("Remote");
+  const implementation = await viem.deployContract("Collection", [layers.address, gallery.address, remote.address]);
+  const registry = await viem.deployContract("RegistryStand");
+  const validators = ["0x00000000000000000000000000000000000000a1", "0x00000000000000000000000000000000000000a2"] as const;
   const treasuryKey = mainKey(200);
   await nests.write.create([treasuryKey.id, recoveryKey(201).id]);
   const treasury = await nests.read.nestOf([treasuryKey.id, recoveryKey(201).id]);
-  const hub = await viem.deployContract("Qwaddle", [nests.address, policy.address, badge.address, treasury, implementation.address]);
+  const hub = await viem.deployContract("Qwaddle", [
+    nests.address, policy.address, registry.address, ...validators, badge.address, treasury, implementation.address,
+  ]);
   const market = await viem.getContractAt("Market", await hub.read.market());
 
   /** An ordinary wallet upgraded the way OKX Wallet does it: EIP-7702 code, and the old key on or off. */
@@ -91,20 +98,28 @@ export async function world() {
   });
 
   const DEFAULTS = {
-    name: "Test Birds", symbol: "TB", description: "Birds for tests", maxSupply: 20, reserve: 2, perAccount: 2, royaltyBps: 500,
-    price: 0n, payout: bob.account.address as Address,
+    name: "Test Birds", symbol: "TB", description: "Birds for tests", link: "", art: 0, shuffled: false, maxSupply: 20, reserve: 2, perAccount: 2,
+    royaltyBps: 500, price: 0n, earlyPrice: null as bigint | null, payout: bob.account.address as Address,
     schedule: { passRoot: zeroHash as Hex, passStart: 0, badgeStart: 0, publicStart: 1 },
   };
-  const launch = async (creator: Bird, over: Partial<typeof DEFAULTS> = {}, seal = true) => {
-    await creator.run([call(hub, "createCollection", [{ ...DEFAULTS, ...over }])]);
+  const terms = (o: Pick<typeof DEFAULTS, "schedule" | "perAccount" | "price" | "earlyPrice">) =>
+    ({ ...o.schedule, perAccount: o.perAccount, publicPrice: o.price, earlyPrice: o.earlyPrice ?? o.price });
+  /** Creates a collection without any art yet. */
+  const found = async (creator: Bird, over: Partial<typeof DEFAULTS> = {}) => {
+    const { schedule, perAccount, price, earlyPrice, ...rest } = { ...DEFAULTS, ...over };
+    await creator.run([call(hub, "createCollection", [{ ...rest, terms: terms({ schedule, perAccount, price, earlyPrice }) }])]);
     const [address] = await hub.read.collections([0n, 1n]);
-    const col = await viem.getContractAt("Collection", address);
+    return viem.getContractAt("Collection", address);
+  };
+  const launch = async (creator: Bird, over: Partial<typeof DEFAULTS> = {}, seal = true) => {
+    const col = await found(creator, over);
+    const at = col.address;
     const calls = [
-      call(col, "setPalette", ["0xff0000" + "00ff00" + "0000ff"]),
-      call(col, "addCategory", ["Body"]),
-      call(col, "addTraits", [0n, ["Red", "Green"], [1, 1], [flat(1), flat(2)]]),
-      call(col, "addCategory", ["Hat"]),
-      call(col, "addTraits", [1n, ["None", "Blue"], [3, 1], [flat(0), flat(3)]]),
+      call(layers, "setPalette", [at, "0xff0000" + "00ff00" + "0000ff"]),
+      call(layers, "addCategory", [at, "Body"]),
+      call(layers, "addTraits", [at, 0n, ["Red", "Green"], [1, 1], [flat(1), flat(2)]]),
+      call(layers, "addCategory", [at, "Hat"]),
+      call(layers, "addTraits", [at, 1n, ["None", "Blue"], [3, 1], [flat(0), flat(3)]]),
     ];
     if (seal) calls.push(call(col, "seal"));
     await creator.run(calls);
@@ -119,7 +134,7 @@ export async function world() {
   });
 
   return {
-    viem, networkHelpers, pub, test, deployer, alice, bob, carol, thief, policy, upgrade, badge, nests, hub, market, treasury, treasuryKey,
+    viem, networkHelpers, pub, test, deployer, alice, bob, carol, thief, policy, upgrade, badge, registry, validators, layers, gallery, remote, terms, found, DEFAULTS, nests, hub, market, treasury, treasuryKey,
     signed, openNest, call, launch, passes, usePass, publishMain, publishRecovery, now,
     signRecovery: async (nest: Address, rec: RecoveryKey, newKey: Hex, nonce: bigint) => {
       const digest = recoverDigest(CHAIN, nest, newKey, nonce);
