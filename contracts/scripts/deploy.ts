@@ -85,6 +85,11 @@ const done = async (what: string, hash: Hex) => {
   if (r.status !== "success") throw new Error(`${what} reverted: ${hash}`);
   spent += r.gasUsed * r.effectiveGasPrice;
   console.log(`  ${what}  ${hash}  ${r.gasUsed} gas`);
+  // The public RPC is many nodes. Go on only when several answers in a row have seen this block.
+  for (let seen = 0; name !== "local" && seen < 5; ) {
+    await new Promise((ok) => setTimeout(ok, 300));
+    seen = (await pub.getBlockNumber({ cacheTime: 0 })) > r.blockNumber + 1n ? seen + 1 : 0;
+  }
   return r;
 };
 const deploy = async (what: keyof State, path: string, args: unknown[] = []) => {

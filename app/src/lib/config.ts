@@ -6,7 +6,7 @@ export const SERVER = (env.VITE_SERVER_URL || "").replace(/\/$/, "");
 
 const KNOWN: Record<number, { name: string; rpc: string; explorer: string | null }> = {
   196: { name: "X Layer", rpc: "https://rpc.xlayer.tech", explorer: "https://web3.okx.com/explorer/x-layer" },
-  1952: { name: "X Layer testnet", rpc: "https://testrpc.xlayer.tech/terigon", explorer: "https://web3.okx.com/explorer/x-layer-testnet" },
+  1952: { name: "X Layer testnet", rpc: "https://testrpc.xlayer.tech/terigon", explorer: "https://web3.okx.com/explorer/xlayer-test" },
   31337: { name: "Local chain", rpc: "http://127.0.0.1:8546", explorer: null },
 };
 const net = KNOWN[CHAIN_ID];

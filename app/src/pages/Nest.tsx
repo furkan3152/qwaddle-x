@@ -145,7 +145,7 @@ function Recover() {
     const n = { address: nest as Address, abi: nestAbi } as const;
     const [pending, ready] = await Promise.all([reader.readContract({ ...n, functionName: "pendingMainKey" }), reader.readContract({ ...n, functionName: "recoveryReadyAt" })]);
     return /^0x0+$/.test(pending) ? null : { pending, ready: Number(ready) };
-  }, [nest]);
+  }, [nest], 15_000);
   const draft = `qwaddle:recovering:${CHAIN_ID}:${nest.toLowerCase()}`;
 
   const start = async () => {

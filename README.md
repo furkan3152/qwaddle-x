@@ -2,7 +2,9 @@
 
 **NFTs that a stolen wallet key can't move.** A launchpad and marketplace on X Layer where every collection starts, trades and earns under post-quantum signatures that X Layer itself verifies.
 
-> **Status:** complete on a local chain, and the account code is checked against mainnet's real precompiles. Not deployed to X Layer yet; the live site, addresses and transactions will be listed here when they exist.
+> **Status, 31 December 2026:** live on X Layer testnet, with every flow below run there in a real browser (the end of the two-day recovery wait has only been tested locally). Mainnet deployment comes next; until then only the account code has been checked against mainnet's precompiles, by the command below.
+
+![Qwaddle on X Layer testnet](docs/home.png)
 
 ## For judges
 
@@ -82,7 +84,27 @@ An earlier Qwaddle ran on Robinhood Chain. Its Genesis mint was cancelled on 18 
 
 ## On chain
 
-Nothing is deployed yet. Addresses and example transactions, including a refused theft, go here with the deployment.
+### X Layer testnet (chain 1952)
+
+| Contract | Address |
+| --- | --- |
+| Hub `Qwaddle` | [`0x270a…07e7`](https://web3.okx.com/explorer/xlayer-test/address/0x270a1b5f441bf0f494dcd2ac23b515819a1007e7) |
+| `NestFactory` | [`0xbf8c…58ca`](https://web3.okx.com/explorer/xlayer-test/address/0xbf8c91f144a4f421e39022e921d6f8d870e558ca) |
+| `Market` | [`0x4493…F63c`](https://web3.okx.com/explorer/xlayer-test/address/0x4493359fB7EACD5F481DCc918F9fCC57Be3eF63c) |
+| Genesis `Collection` | [`0xA9d8…A3dc`](https://web3.okx.com/explorer/xlayer-test/address/0xA9d89b04204459fFb138a9Ee11eA6D6f7c01A3dc) |
+| `Heist` | [`0x1d31…5b1c`](https://web3.okx.com/explorer/xlayer-test/address/0x1d317f9e65931c101abf4b91d1ffdcaeb3735b1c) |
+
+| What happened | Transaction |
+| --- | --- |
+| A new Nest is opened and mints, authorised by ML-DSA-65 | [`0x17af54…`](https://web3.okx.com/explorer/xlayer-test/tx/0x17af54b81f650ac52effc815f3a6b61deaa0aa72a4f72c2334f3545c77751486) |
+| It lists the NFT | [`0xcad3d6…`](https://web3.okx.com/explorer/xlayer-test/tx/0xcad3d64ddf9227f9fb884b77e62b36f5de310667d7a123f2ce856f0a9410f42a) |
+| An ordinary wallet pays; the NFT goes into the buyer's new Nest | [`0xc4fbc7…`](https://web3.okx.com/explorer/xlayer-test/tx/0xc4fbc7f39ceb965f2fa6c67fa13cbd8fb28ed4b5230fba1981a3fe973a44bbf9) |
+| It is sent to an ordinary wallet and becomes Broken | [`0x2a4792…`](https://web3.okx.com/explorer/xlayer-test/tx/0x2a4792fb37ccce7ed1276064d7a6dc665748643d9517eb45a422e301704a0339) |
+| Theft with the leaked wallet key: refused, `BadSignature` | [`0x9560ec…`](https://web3.okx.com/explorer/xlayer-test/tx/0x9560ecb61074940731d83ee77a3930948a2bf35dc44e017b8a67959d9ede9554) |
+| Theft with another ML-DSA key: refused | [`0xbcfd63…`](https://web3.okx.com/explorer/xlayer-test/tx/0xbcfd636ec17802a07df1b5c570f797daacb18ff3628212f8a79e5792a7f29c33) |
+| Theft with a copied real signature: refused | [`0x99c0b3…`](https://web3.okx.com/explorer/xlayer-test/tx/0x99c0b35d84d32107684806bce865369c46aa53a47bf69ee4559935aa3bfbc1ff) |
+
+These come from our own test run, not from users. PQSBT exists only on mainnet, so its door is closed on testnet.
 
 ## Who it is for, and who pays
 

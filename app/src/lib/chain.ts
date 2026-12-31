@@ -80,6 +80,12 @@ export async function walletClient(w: Wallet) {
 export async function waitFor(hash: Hex) {
   const receipt = await reader.waitForTransactionReceipt({ hash, timeout: 90_000 });
   if (receipt.status !== "success") throw new Error("The transaction was mined but reverted");
+  // The public RPC is many nodes and some lag a block or two. Reading the old state now would show
+  // the wrong thing, or sign the next action with a used nonce, so wait until they agree.
+  for (let seen = 0, tries = 0; seen < 4 && tries < 40; tries++) {
+    seen = (await reader.getBlockNumber({ cacheTime: 0 }).catch(() => 0n)) >= receipt.blockNumber ? seen + 1 : 0;
+    if (seen < 4) await new Promise((ok) => setTimeout(ok, seen ? 120 : 400));
+  }
   return receipt;
 }
 
