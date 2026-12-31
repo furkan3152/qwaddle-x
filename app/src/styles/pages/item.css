@@ -1,0 +1,86 @@
+/* Item page and the activity table shared by several pages. */
+
+/* event tag: a small framed label tinted by event type */
+.ev {
+  --fr: var(--frame-1);
+  --tone: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  background: var(--night-1);
+  color: var(--tone);
+  font-family: var(--font-pixel);
+  font-size: var(--fs-10);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ev .i { color: var(--tone); }
+.ev-sale { --fr: var(--aurora-edge); --tone: var(--aurora); }
+.ev-list { --fr: var(--ice-edge); --tone: var(--ice); }
+.ev-mint { --fr: var(--gold-edge); --tone: var(--gold); }
+.ev-transfer { --tone: var(--text-2); }
+.act-table .tbl td { vertical-align: middle; }
+.act-table .tbl tbody tr { transition: background-color var(--dur-1); }
+.act-table .tbl tbody tr:hover { background: var(--night-2); }
+
+
+
+.ip-crumbs { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-2) 0 var(--s-5); font-size: var(--fs-13); color: var(--text-3); min-width: 0; }
+.ip-crumbs a { color: var(--text-3); transition: color var(--dur-1); }
+.ip-crumbs a:hover { color: var(--ice); }
+.ip-crumbs .i { width: 14px; height: 14px; flex: none; color: var(--frame-2); }
+.ip-crumbs [aria-current] { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ip-crumbs a, .ip-crumbs span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------------------------------------------------------------- price panel */
+.ip-price-k { font-family: var(--font-pixel); font-size: var(--fs-11); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+
+/* ---------------------------------------------------------------- traits */
+.ip-traits { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; list-style: none; margin: 0; padding: 2px; }
+@media (max-width: 1320px) { .ip-traits { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ip-trait {
+  --fr: var(--frame-1);
+  --eh: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--night-1);
+  transition: transform var(--dur-1) var(--ease-step-2);
+}
+.ip-trait:hover { --fr: var(--frame-3); --eh: 4px; transform: translateY(-2px); }
+.ip-trait .k { display: flex; justify-content: space-between; gap: 6px; min-width: 0; font-family: var(--font-pixel); font-size: var(--fs-10); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.ip-trait .v { font-weight: 600; margin-top: 2px; }
+.ip-trait .p { display: flex; justify-content: space-between; gap: 4px; margin-top: 6px; font-size: var(--fs-12); white-space: nowrap; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ip-trait .k .tag { font-family: var(--font-pixel); font-size: var(--fs-10); letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold); }
+/* rarity meter: a row of pixel cells that fills in steps */
+.ip-trait.rare { --fr: var(--gold-edge); }
+.ip-trait.rare:hover { --fr: var(--gold); }
+
+/* Event chips for rows added with the item page (base .ev styles live in collection.css). */
+.ev-cancel { --fr: var(--frame-2); --tone: var(--text-2); }
+
+/* ---------------------------------------------------------------- mobile action bar */
+
+@media (max-width: 1099px) {
+  .ip-traits { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) { /* room for the action bar */
+  .ip-crumbs { margin-top: 0; }
+  .ip-traits { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* success: framed art with a snow burst and a happy Qelvin */
+
+@media (prefers-reduced-motion: reduce) {
+   .ip-trait { transition: none; }
+   .ip-trait:hover { transform: none; }
+}
+
+/* Disabled buttons with a reason are wrapped in .tip-wrap; keep footer buttons equal width. */
+.modal-f > .tip-wrap { flex: 1; display: flex; }
+.modal-f > .tip-wrap > .btn { flex: 1; }

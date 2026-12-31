@@ -1,0 +1,228 @@
+/* Home page: hero with the mint box, the band that explains a Nest, collection cards. */
+
+.home .section { margin-top: var(--section-gap); }
+
+/* ---------------------------------------------------------------- row 1 */
+.hm-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--rail-w);
+  gap: var(--s-6);
+  margin-top: var(--s-1);
+}
+
+/* ---------------------------------------------------------------- hero */
+.hm-hero {
+  --fr: var(--frame-2);
+  --eh: 6px;
+  position: relative;
+  isolation: isolate;
+  min-height: 468px;
+  overflow: hidden;
+  background: var(--night-1);
+}
+.hm-hero-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  /* anchored right: the penguins live in the right quarter of hero.png, clear of the mint box */
+  background: #070a1c url("/hero.png") 100% 100% / auto 100% no-repeat;
+  image-rendering: pixelated;
+}
+.hm-hero .hm-hero-aurora { z-index: -2; top: 0; bottom: auto; height: 56px; opacity: 0.35; }
+/* stepped shade: hard bands instead of a smooth gradient, so the art fades out in pixel steps */
+.hm-hero-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg,
+      rgba(7, 10, 28, 0.94) 0 40%,
+      rgba(7, 10, 28, 0.8) 40% 45%,
+      rgba(7, 10, 28, 0.62) 45% 50%,
+      rgba(7, 10, 28, 0.42) 50% 55%,
+      rgba(7, 10, 28, 0.22) 55% 61%,
+      rgba(7, 10, 28, 0) 61%);
+}
+.hm-hero-status { position: absolute; top: var(--s-6); right: var(--s-6); }
+.hm-hero-status .badge { height: 28px; padding: 0 12px; background-color: var(--night-1); }
+.hm-hero-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(500px, 100%);
+  min-height: 468px;
+  padding: var(--s-10) 0 36px var(--s-10);
+}
+.hm-hero-title { margin-top: 18px; text-shadow: 3px 3px 0 var(--ink); }
+.hm-hero-title a { color: var(--text); }
+.hm-hero-title a:hover { color: var(--qelvin-hi); }
+.hm-hero-desc {
+  margin-top: 14px;
+  max-width: 440px;
+  color: var(--text-2);
+  font-size: var(--fs-15);
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  margin-bottom: var(--s-5);
+  overflow: hidden;
+}
+
+/* mint box: Qelvin-orange frame with a solid ink edge, a notch label on the top frame */
+.hm-mintbox {
+  --fr: var(--qelvin-lo);
+  --frt: var(--qelvin);
+  --eh: 4px;
+  --hl: rgba(255, 154, 60, 0.14);
+  position: relative;
+  margin-top: auto;
+  padding: 18px;
+  background: var(--night-2);
+}
+.hm-mint-stats { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
+/* bigger mint bar with 10% notches over the moving stripes */
+.hm-prog { position: relative; }
+.hm-prog .progress { height: 14px; }
+.hm-prog::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), rgba(2, 4, 12, 0.55) calc(10% - 2px) 10%);
+}
+.hm-mint-btns { display: flex; gap: 10px; align-items: center; }
+.hm-mint-btns .grow { flex: 1; }
+.hm-mint-closed { margin: var(--s-4) 0; font-size: var(--fs-13); color: var(--text-2); line-height: 1.5; }
+.hm-mint-closed b { color: var(--text); }
+/* a disabled button sits in its tooltip wrapper: the wrapper takes the button's room */
+.hm-mint-btns > .tip-wrap:has(> .grow) { flex: 1; display: flex; }
+.hm-mint-btns > .tip-wrap > .btn { flex: 1; }
+.hm-mint-btns .stepper { height: 48px; }
+.hm-mintbox .hint { color: var(--text-2); }
+
+/* mint success: covers the mint box for a few seconds */
+.hm-party {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: 18px;
+  background: var(--night-2);
+  animation: hm-party-in 240ms var(--ease-step-4) both;
+}
+.hm-party .celebrate { flex: none; width: 96px; height: 96px; }
+.hm-party-txt { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hm-party-txt b { font-family: var(--font-brand); font-size: var(--fs-20); font-weight: 700; color: var(--aurora); }
+.hm-party-txt > span { color: var(--text-2); font-size: var(--fs-14); }
+.hm-party-txt .row { margin-top: 6px; }
+@keyframes hm-party-in { from { opacity: 0; clip-path: inset(0 0 100% 0); } to { opacity: 1; clip-path: inset(0); } }
+
+/* ---------------------------------------------------------------- minting now */
+.hm-dcard {
+  --fr: var(--frame-1);
+  --eh: 4px;
+  display: block;
+  overflow: hidden;
+  background: var(--night-2);
+  color: inherit;
+  transition: transform var(--dur-1) var(--ease-step-2), box-shadow var(--dur-1) var(--ease-step-2);
+}
+a.hm-dcard:hover, a.hm-dcard:focus-visible { --fr: var(--frame-2); --eh: 6px; transform: translateY(-2px); }
+a.hm-dcard:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.hm-dcard-cov { position: relative; height: 150px; overflow: hidden; background: var(--night-3); border-bottom: 2px solid var(--frame-1); }
+.hm-dcard-cov > img, .hm-dcard-cov > .sk { width: 100%; height: 150px; object-fit: cover; image-rendering: pixelated; }
+/* a pane with no token yet: dim ice dither, sleeping Qelvin, pixel label */
+.hm-dcard-bd { position: relative; padding: var(--s-4); display: flex; flex-direction: column; gap: 6px; }
+.hm-dcard-nm { margin-top: 18px; font-weight: 700; font-size: var(--fs-16); }
+.hm-dcard-ft { display: flex; justify-content: space-between; gap: var(--s-3); margin-top: 6px; font-size: var(--fs-13); }
+.hm-dcard-ft span { color: var(--text-3); }
+.hm-dcard-ft b { display: block; color: var(--text); font-size: var(--fs-15); font-variant-numeric: tabular-nums; }
+.hm-dcard-ft .r { text-align: right; }
+
+/* ---------------------------------------------------------------- the band */
+.hm-band {
+  --fr: var(--aurora-edge);
+  --eh: 4px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--s-8);
+  align-items: center;
+  padding: var(--s-8) var(--s-8) var(--s-10);
+  background: var(--night-2);
+}
+/* ice shelf along the bottom: a stepped snow edge over glacier blue */
+.hm-band-intro { display: flex; align-items: center; gap: var(--s-6); }
+.hm-band-guard { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; padding-top: 26px; }
+/* small ice floe he stands on */
+.hm-band-intro p { color: var(--text-2); max-width: 420px; }
+.hm-band-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
+.hm-band-steps li { --fr: var(--frame-1); --eh: 2px; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); background: var(--night-1); }
+.hm-band-steps .n {
+  --fr: var(--aurora-edge);
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-pixel);
+  font-size: var(--fs-11);
+  color: var(--aurora);
+  background: var(--aurora-wash);
+}
+.hm-band-steps b { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.hm-band-steps b .i { color: var(--ice); }
+.hm-band-steps p { margin-top: 4px; font-size: var(--fs-13); color: var(--text-2); }
+
+/* ---------------------------------------------------------------- tablet */
+@media (max-width: 1099px) {
+  .hm-top { grid-template-columns: minmax(0, 1fr); }
+  .hm-band { grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
+}
+
+/* ---------------------------------------------------------------- mobile */
+@media (max-width: 639px) {
+  .hm-top { margin-top: 0; gap: var(--s-5); }
+  .hm-hero { min-height: 0; }
+  .hm-hero-bg { background-position: 100% 0; background-size: auto 210px; background-color: #070a1c; }
+  .hm-hero-shade {
+    background: linear-gradient(180deg,
+      rgba(7, 10, 28, 0) 0 150px,
+      rgba(7, 10, 28, 0.5) 150px 170px,
+      rgba(7, 10, 28, 0.8) 170px 190px,
+      var(--night-1) 190px);
+  }
+  .hm-hero .hm-hero-aurora { height: 72px; }
+  .hm-hero-content { min-height: 0; width: auto; padding: 196px 18px 18px; }
+  .hm-hero-status { top: 14px; right: 14px; }
+  .hm-hero-desc { font-size: var(--fs-14); }
+  .hm-mintbox { margin-top: 18px; padding: 14px; }
+  .hm-mint-stats { gap: 18px; }
+  .hm-mint-btns { flex-wrap: wrap; }
+  .hm-mint-btns .stepper { height: 48px; }
+  .hm-party { flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: 14px; }
+  .hm-party .celebrate { width: 80px; height: 80px; }
+
+  .home .section-head { flex-direction: column; align-items: flex-start; }
+
+  .hm-band { padding: var(--s-5) var(--s-5) var(--s-8); }
+  .hm-band-intro { flex-direction: column; align-items: flex-start; gap: var(--s-4); }
+  .hm-band-steps { grid-template-columns: minmax(0, 1fr); }
+  .hm-band-steps li { flex-direction: row; align-items: flex-start; }
+  .hm-band-steps .n { flex: none; }
+
+  /* sticky mint bar above the tab bar while the hero mint box is off screen */
+  .home { padding-bottom: 72px; }
+}
+
+/* ---------------------------------------------------------------- reduced motion
+ * Qelvin stays peeking out of the hole (first frame), no splash, no bubble blink.
+ */
+@media (prefers-reduced-motion: reduce) {
+   .hm-party { animation: none; }
+  a.hm-dcard:hover, a.hm-dcard:focus-visible { transform: none; }
+}

@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { collectionAbi, heistAbi, marketAbi, nestAbi, nestFactoryAbi } from "@qwaddle/nest/abi";
+import { encodeFunctionData, zeroAddress, type Abi, type Address, type Hex } from "viem";
+import { judge, Limit } from "./rules.ts";
+
+const A = (n: number) => `0x${String(n).padStart(40, "0")}` as Address;
+const [nests, market, heist, nest, col, other] = [1, 2, 3, 4, 5, 6].map(A) as Address[];
+const p = { nests: nests!, market: market!, heist: heist!, isNest: async (a: Address) => a === nest, isCollection: async (a: Address) => a === col };
+const enc = (abi: unknown, functionName: string, args: unknown[]) => encodeFunctionData({ abi: abi as Abi, functionName, args });
+const run = (calls: { to: Address; value: bigint; data: Hex }[]) => enc(nestAbi, "execute", [calls, 0n, "0x", "0x"]);
+const mint = { to: col!, value: 0n, data: enc(collectionAbi, "mint", [1n, { holder: zeroAddress, proof: [], signature: "0x" }]) };
+
+test("pays for a mint, also the first one", async () => {
+  assert.equal((await judge(nest!, run([mint]), p)).kind, "mint");
+  const first = enc(nestFactoryAbi, "createAndExecute", [`0x${"1".repeat(64)}`, `0x${"2".repeat(64)}`, [mint], 0n, "0x", "0x"]);
+  assert.equal((await judge(nests!, first, p)).kind, "mint");
+});
+test("pays for listing and for heist attempts", async () => {
+  const list = [{ to: col!, value: 0n, data: enc(collectionAbi, "approve", [market, 1n]) }, { to: market!, value: 0n, data: enc(marketAbi, "list", [col, 1n, 5n]) }];
+  assert.equal((await judge(nest!, run(list), p)).kind, "action");
+  assert.equal((await judge(heist!, enc(heistAbi, "attempt", [0, [], 0n, "0x", "0x"]), p)).kind, "heist");
+});
+test("refuses everything else", async () => {
+  const bad = async (to: Address, data: Hex) => assert.rejects(judge(to, data, p));
+  await bad(other!, run([mint])); // not a Nest
+  await bad(nest!, run([{ ...mint, value: 1n }])); // moves OKB
+  await bad(nest!, run([{ ...mint, to: other! }])); // unknown contract
+  await bad(nest!, run([{ to: col!, value: 0n, data: enc(collectionAbi, "seal", []) }])); // creators pay for launches
+  await bad(nest!, run([]));
+  await bad(nest!, run(Array(7).fill(mint)));
+  await bad(nest!, "0x12345678");
+  await bad(nests!, enc(nestFactoryAbi, "create", [`0x${"1".repeat(64)}`, `0x${"2".repeat(64)}`]));
+});
+test("limits per visitor and forgets after a while", () => {
+  const l = new Limit(2, 1000);
+  assert.deepEqual([l.take("a", 0), l.take("a", 1), l.take("a", 2), l.take("b", 2), l.take("a", 1500)], [true, true, false, true, true]);
+});

@@ -1,0 +1,121 @@
+/*
+ * Motion catalogue.
+ * Two speeds: quick ease-out (120-200ms) for UI feedback, steps() for pixel moments.
+ * Utility classes: .rise (with --i for stagger), .page-in, .lift, .bob, .hero-in,
+ * .aurora (a layer inside a positioned hero/banner), .glint (art frame overlay),
+ * .just-minted, .burst / .celebrate (mint success), .tick (number settle).
+ * JS side: useReducedMotion() in components/motion.ts skips ticker / snowfall / parallax.
+ */
+
+/* ---------------------------------------------------------------- utilities */
+.rise { animation: rise var(--dur-4) var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 12) * 40ms); }
+/* backwards, not both: a lingering transform would trap position:fixed children (sticky bars) */
+.page-in { animation: page-in var(--dur-3) var(--ease-out) backwards; }
+.bob { animation: bob-px 2.4s steps(2, end) infinite; }
+.hero-in { animation: hero-in 900ms var(--ease-step-4) both; }
+
+/* aurora: absolutely positioned layer; only home hero + collection banner.
+   Pixel curtain from the backdrop strip, drifting in steps (no blur, no violet). */
+.aurora:not(.kicker, .callout) {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: url("/ui/bg-aurora.png") 0 12px / calc(320px * var(--px)) auto repeat-x;
+  image-rendering: pixelated;
+  opacity: 0.9;
+  animation: drift calc(var(--px) * 60s) steps(160, end) infinite;
+}
+.aurora:not(.kicker, .callout).paused { animation-play-state: paused; }
+
+/* glint: stepped light bar over an art frame (put inside a position:relative frame) */
+.glint { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.glint::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  background: rgba(245, 251, 255, 0.14);
+  box-shadow: 12px 0 0 rgba(245, 251, 255, 0.08);
+  transform: translateX(-24px);
+  animation: glint-wide 6s steps(24, end) infinite 1.5s;
+}
+
+/* success burst: pixel snow flying out of a preview (wrap target in .burst) */
+.burst { position: relative; }
+.burst::before, .burst::after {
+  content: "";
+  position: absolute;
+  inset: -16px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--aurora), var(--aurora)) 50% 0 / 4px 4px no-repeat,
+    linear-gradient(var(--px-W), var(--px-W)) 100% 50% / 4px 4px no-repeat,
+    linear-gradient(var(--qelvin), var(--qelvin)) 50% 100% / 4px 4px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) 0 50% / 4px 4px no-repeat,
+    linear-gradient(var(--ice), var(--ice)) 15% 15% / 4px 4px no-repeat,
+    linear-gradient(var(--px-W), var(--px-W)) 85% 85% / 4px 4px no-repeat;
+  animation: success-burst 720ms steps(6, end) both;
+}
+.burst::after { transform: rotate(45deg); animation-delay: 90ms; }
+
+/* ---------------------------------------------------------------- keyframes */
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(8px); } }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes blink-px { 0%, 60% { opacity: 1; } 61%, 100% { opacity: 0.25; } }
+@keyframes fill { from { transform: scaleX(0); } }
+@keyframes stripes { to { background-position: 16px 0; } }
+@keyframes indeterminate { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-12px); } }
+@keyframes drain { from { width: 100%; } to { width: 0; } }
+@keyframes bob-px { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes hero-in { from { opacity: 0.4; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* 600ms of an 8s cycle = 7.5%; six discrete positions, hidden the rest of the time */
+@keyframes official-shine {
+  0% { left: -20%; opacity: 1; }
+  1.25% { left: 0%; opacity: 1; }
+  2.5% { left: 20%; opacity: 1; }
+  3.75% { left: 40%; opacity: 1; }
+  5% { left: 60%; opacity: 1; }
+  6.25% { left: 80%; opacity: 1; }
+  7.5% { left: 100%; opacity: 1; }
+  7.51%, 100% { left: -20%; opacity: 0; }
+}
+@keyframes glint-wide { 0% { transform: translateX(-24px); } 30%, 100% { transform: translateX(800px); } }
+@keyframes drift { to { background-position-x: calc(320px * var(--px)); } }
+@keyframes success-burst { 0% { opacity: 0; transform: scale(0.5); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes qv-once { to { transform: translateX(calc(-40px * var(--k) * (var(--n) - 1))); } }
+@keyframes qv-play { to { transform: translateX(calc(-40px * var(--k) * var(--n))); } }
+@keyframes spinner-walk { to { transform: translateX(12px); } }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75%, 100% { content: "..."; } }
+@keyframes tab-in { from { transform: scaleX(0.25); } }
+@keyframes tick { 0% { transform: translateY(-4px); opacity: 0.4; } 100% { transform: none; opacity: 1; } }
+@keyframes flake-out {
+  0% { opacity: 1; transform: translate(-50%, -50%); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))); }
+}
+
+/* ---------------------------------------------------------------- reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* no lift, drift, glint, stripes, sprite loops; shimmer becomes a static block */
+  .card:hover, .card:focus-within, .btn:hover, .icon-btn:hover { transform: none; }
+  .aurora:not(.kicker, .callout), .glint::after, .official::after, .progress > i, .qv > img, .qv.bob, .bob { animation: none; }
+  .glint::after, .official::after, .celebrate .flake, .burst::before, .burst::after { display: none; }
+  .sk { animation: none; background: var(--night-3); }
+  .page-in { transform: none; }
+  .loading-px .lbl::after { content: "..."; animation: none; }
+}

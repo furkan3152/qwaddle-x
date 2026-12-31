@@ -1,0 +1,208 @@
+/**
+ * Deploys Qwaddle and opens the Genesis collection.
+ *
+ *   npm run deploy -- local | testnet | mainnet [--confirm]
+ *
+ * Without --confirm on a real network it only checks, estimates and prints the plan.
+ * Every step is written to app/public/deployments/<chain>.json as soon as it is done, so a
+ * run that stops half way continues where it stopped.
+ *
+ * Secrets come from one file outside the repository (QWADDLE_KEYS, default
+ * ~/.config/qwaddle/<chain>.json), created on the first run:
+ *   deployer   ordinary key that pays the gas and keeps no power afterwards
+ *   treasury   32-byte secret of the Nest that owns Genesis and receives Qwaddle's fees
+ *   recovery   32-byte secret of that Nest's recovery key
+ *   heist, heistRecovery, heistWallet   the target of the heist; heistWallet gets published
+ */
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { executeDigest, mainKeyFrom, recoveryKeyFrom, signMain, type Call, type MainKey } from "@qwaddle/nest";
+import { collectionAbi, nestAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
+import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
+import {
+  createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http, parseEventLogs, toBytes, toHex, zeroAddress, zeroHash,
+  type Address, type Hex,
+} from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+
+const NETS = {
+  local: { id: 31337, rpc: "http://127.0.0.1:8546" },
+  testnet: { id: 1952, rpc: "https://testrpc.xlayer.tech/terigon" },
+  mainnet: { id: 196, rpc: "https://rpc.xlayer.tech" },
+} as const;
+/** X Layer's own contracts. The badge exists only on mainnet. */
+const POLICY = "0x97cfa1f04861fec1d3093caae908261fbe4e61ae" as Address;
+const PQSBT = "0xb6cfcef7bfa347e9976d2a22eec6b8e48002db04" as Address;
+
+const name = process.argv[2] as keyof typeof NETS;
+const net = NETS[name];
+if (!net) throw new Error("Say which network: local, testnet or mainnet");
+const confirmed = name === "local" || process.argv.includes("--confirm");
+const chain = defineChain({ id: net.id, name, nativeCurrency: { name: "OKB", symbol: "OKB", decimals: 18 }, rpcUrls: { default: { http: [net.rpc] } } });
+const pub = createPublicClient({ chain, transport: http(undefined, { retryCount: 5, retryDelay: 700 }), pollingInterval: 700 });
+if ((await pub.getChainId()) !== net.id) throw new Error("The RPC is on another chain");
+
+// ---------------------------------------------------------------- secrets
+
+const keyFile = process.env.QWADDLE_KEYS ?? join(homedir(), ".config", "qwaddle", `${net.id}.json`);
+if (!existsSync(keyFile)) {
+  mkdirSync(dirname(keyFile), { recursive: true, mode: 0o700 });
+  const s = () => toHex(randomBytes(32));
+  const fresh = { deployer: generatePrivateKey(), treasury: s(), recovery: s(), heist: s(), heistRecovery: s(), heistWallet: generatePrivateKey() };
+  writeFileSync(keyFile, JSON.stringify(fresh, null, 2), { mode: 0o600, flag: "wx" });
+  console.log(`New keys written to ${keyFile}. Back that file up.`);
+}
+const secrets = JSON.parse(readFileSync(keyFile, "utf8")) as Record<"deployer" | "treasury" | "recovery" | "heist" | "heistRecovery" | "heistWallet", Hex>;
+const account = privateKeyToAccount(secrets.deployer);
+const wallet = createWalletClient({ account, chain, transport: http() });
+const house = { main: mainKeyFrom(toBytes(secrets.treasury)), recovery: recoveryKeyFrom(toBytes(secrets.recovery)).id };
+const target = { main: mainKeyFrom(toBytes(secrets.heist)), recovery: recoveryKeyFrom(toBytes(secrets.heistRecovery)).id };
+
+// ----------------------------------------------------------------- state
+
+const outFile = new URL(`../../app/public/deployments/${net.id}.json`, import.meta.url);
+type State = Partial<Record<"nests" | "renderer" | "implementation" | "qwaddle" | "market" | "treasury" | "genesis" | "heistNest" | "heist", Address>> & {
+  chainId: number; heistWalletKey?: Hex; heistPublicKey?: Hex; heistOldSignature?: Hex; block?: number; policy?: Address; badge?: Address;
+};
+let state: State = existsSync(outFile) ? JSON.parse(readFileSync(outFile, "utf8")) : { chainId: net.id };
+if (name === "local" && state.nests && !(await pub.getCode({ address: state.nests }))) state = { chainId: net.id };
+const save = (x: Partial<State>) => {
+  state = { ...state, ...x };
+  mkdirSync(new URL(".", outFile), { recursive: true });
+  writeFileSync(outFile, JSON.stringify(state, null, 2) + "\n");
+};
+
+const artifact = (path: string) => JSON.parse(readFileSync(new URL(`../artifacts/src/${path}.json`, import.meta.url), "utf8"));
+let spent = 0n;
+const done = async (what: string, hash: Hex) => {
+  const r = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
+  if (r.status !== "success") throw new Error(`${what} reverted: ${hash}`);
+  spent += r.gasUsed * r.effectiveGasPrice;
+  console.log(`  ${what}  ${hash}  ${r.gasUsed} gas`);
+  return r;
+};
+const deploy = async (what: keyof State, path: string, args: unknown[] = []) => {
+  if (state[what]) return state[what] as Address;
+  const { abi, bytecode } = artifact(path);
+  const r = await done(String(what), await wallet.deployContract({ abi, bytecode, args }));
+  save({ [what]: r.contractAddress, ...(what === "nests" ? { block: Number(r.blockNumber) } : {}) });
+  return r.contractAddress!;
+};
+const call = (to: Address, abi: any, functionName: string, args: unknown[] = [], value = 0n): Call => ({ to, value, data: encodeFunctionData({ abi, functionName, args }) });
+const asNest = async (what: string, nest: Address, key: MainKey, calls: Call[]) => {
+  const nonce = await pub.readContract({ address: nest, abi: nestAbi, functionName: "nonce" });
+  const deadline = (await pub.getBlock()).timestamp + 900n;
+  const sig = signMain(key, executeDigest(net.id, nest, calls, nonce, deadline));
+  const args = [calls, deadline, key.publicKey, sig] as const;
+  const gas = await pub.estimateContractGas({ account, address: nest, abi: nestAbi, functionName: "execute", args });
+  return { receipt: await done(what, await wallet.writeContract({ address: nest, abi: nestAbi, functionName: "execute", args, gas: (gas * 12n) / 10n })), sig };
+};
+
+// ------------------------------------------------------------------ plan
+
+if (name === "local") await pub.request({ method: "hardhat_setBalance" as any, params: [account.address, toHex(10n ** 21n)] as any });
+const balance = await pub.getBalance({ address: account.address });
+const gasPrice = await pub.getGasPrice();
+console.log(`Qwaddle on ${name}, chain ${net.id}\n  pays the gas: ${account.address}, ${formatEther(balance)} OKB\n  gas price: ${formatEther(gasPrice, "gwei")} gwei`);
+console.log(`  about 60,000,000 gas in total: ${formatEther(gasPrice * 60_000_000n)} OKB`);
+if (name !== "local") {
+  const off = await pub.readContract({ address: POLICY, abi: qwaddlePolicy(), functionName: "isEoaSignDisabled", args: [account.address] });
+  console.log(`  X Layer's EoaPolicy answers (${off})`);
+}
+if (!confirmed) {
+  console.log("\nNothing was sent. Add --confirm to deploy.");
+  process.exit(0);
+}
+if (balance < gasPrice * 60_000_000n) throw new Error("Not enough OKB on the deployer");
+
+// ------------------------------------------------------------- contracts
+
+const nests = await deploy("nests", "pq/NestFactory.sol/NestFactory");
+const renderer = await deploy("renderer", "nft/PixelRenderer.sol/PixelRenderer");
+const implementation = await deploy("implementation", "nft/Collection.sol/Collection", [renderer]);
+const openNest = async (what: "treasury" | "heistNest", k: typeof house) => {
+  if (state[what]) return state[what]!;
+  await done(what, await wallet.writeContract({ address: nests, abi: nestFactoryAbi, functionName: "create", args: [k.main.id, k.recovery] }));
+  const at = await pub.readContract({ address: nests, abi: nestFactoryAbi, functionName: "nestOf", args: [k.main.id, k.recovery] });
+  save({ [what]: at });
+  return at;
+};
+const treasury = await openNest("treasury", house);
+const policy = state.policy ?? (name === "local" ? await deploy("policy", "test/Stands.sol/PolicyStand") : POLICY);
+const badge = state.badge ?? (name === "local" ? await deploy("badge", "test/Stands.sol/BadgeStand") : name === "mainnet" ? PQSBT : zeroAddress);
+save({ policy, badge });
+const hub = await deploy("qwaddle", "Qwaddle.sol/Qwaddle", [nests, policy, badge, treasury, implementation]);
+if (!state.market) save({ market: await pub.readContract({ address: hub, abi: qwaddleAbi, functionName: "market" }) });
+
+// --------------------------------------------------------------- genesis
+
+const art = JSON.parse(readFileSync(new URL("../art/genesis.json", import.meta.url), "utf8")) as {
+  name: string; symbol: string; description: string; palette: string[]; categories: { name: string; traits: { name: string; weight: number; rle: string }[] }[];
+};
+const SUPPLY = Number(process.env.GENESIS_SUPPLY ?? 555);
+const listFile = process.env.GENESIS_LIST;
+const list: Address[] = listFile ? JSON.parse(readFileSync(listFile, "utf8")) : [];
+if (!state.genesis) {
+  // Opens to PQSBT holders and upgraded wallets at once; invites once a list is set; the public later.
+  const config = {
+    name: art.name, symbol: art.symbol, description: art.description, maxSupply: SUPPLY, reserve: Math.min(20, Math.floor(SUPPLY / 10)), perAccount: 1,
+    royaltyBps: 500, price: 0n, payout: treasury,
+    schedule: { passRoot: zeroHash, passStart: 0, badgeStart: 0, publicStart: 0 },
+  };
+  const { receipt } = await asNest("genesis", treasury, house.main, [call(hub, qwaddleAbi, "createCollection", [config])]);
+  const [e] = parseEventLogs({ abi: qwaddleAbi, logs: receipt.logs, eventName: "CollectionCreated" });
+  save({ genesis: e.args.collection });
+}
+const genesis = state.genesis!;
+if (!(await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "isSealed" }))) {
+  const g = (f: string, args: unknown[]) => call(genesis, collectionAbi, f, args);
+  if ((await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "palette" })) === "0x") {
+    await asNest("palette and layers", treasury, house.main, [g("setPalette", [`0x${art.palette.map((c) => c.slice(1)).join("")}`]), ...art.categories.map((c) => g("addCategory", [c.name]))]);
+  }
+  for (const [i, c] of art.categories.entries()) {
+    const have = (await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "category", args: [BigInt(i)] })).traits.length;
+    const todo = c.traits.slice(have);
+    if (todo.length) await asNest(`art: ${c.name}`, treasury, house.main, [g("addTraits", [BigInt(i), todo.map((t) => t.name), todo.map((t) => t.weight), todo.map((t) => `0x${t.rle}`)])]);
+  }
+  await asNest("sealed", treasury, house.main, [g("seal", [])]);
+}
+
+// ----------------------------------------------------------------- heist
+
+const heistNest = await openNest("heistNest", target);
+if (!state.heist) {
+  let id = 0n;
+  for (let i = 1n; i <= BigInt(await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "totalMinted" })); i++) {
+    if ((await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "ownerOf", args: [i] })) === heistNest) id = i;
+  }
+  if (!id) {
+    const { receipt } = await asNest("a penguin for the heist", treasury, house.main, [call(genesis, collectionAbi, "mintReserve", [1n, heistNest])]);
+    id = parseEventLogs({ abi: collectionAbi, logs: receipt.logs, eventName: "Transfer" })[0]!.args.tokenId;
+  }
+  const { sig } = await asNest("a signature thieves may copy", heistNest, target.main, []);
+  await deploy("heist", "Heist.sol/Heist", [heistNest, genesis, id]);
+  save({ heistWalletKey: secrets.heistWallet, heistPublicKey: target.main.publicKey, heistOldSignature: sig });
+}
+
+// ----------------------------------------------------------------- doors
+
+const doors = process.env.GENESIS_DOORS; // "badge", "list", "public", comma separated
+if (doors) {
+  const tree = list.length ? StandardMerkleTree.of(list.map((a) => [a]), ["address"]) : null;
+  const old = await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "schedule" });
+  const at = (d: string, was: number) => (doors.includes(d) ? was || 1 : 0);
+  const schedule = { passRoot: (tree?.root ?? old[0]) as Hex, passStart: at("list", old[1]), badgeStart: at("badge", old[2]), publicStart: at("public", old[3]) };
+  await asNest(`doors open: ${doors}`, treasury, house.main, [call(genesis, collectionAbi, "setSchedule", [schedule])]);
+  if (tree) {
+    const lists = new URL("../../app/public/lists/", import.meta.url);
+    mkdirSync(lists, { recursive: true });
+    writeFileSync(new URL(`${net.id}-${genesis.toLowerCase()}.json`, lists), JSON.stringify(list));
+  }
+}
+console.log(`\nDone. Spent ${formatEther(spent)} OKB. Addresses: app/public/deployments/${net.id}.json`);
+
+function qwaddlePolicy() {
+  return [{ type: "function", name: "isEoaSignDisabled", stateMutability: "view", inputs: [{ name: "a", type: "address" }], outputs: [{ type: "bool" }] }] as const;
+}

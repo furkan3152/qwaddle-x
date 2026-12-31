@@ -1,0 +1,187 @@
+/*
+ * Design tokens: "Polar Pixel".
+ * Contrast ratios in comments are WCAG 2.x, measured against the surfaces named.
+ * Do not hard-code values in component or page CSS; add a token instead.
+ */
+:root {
+  color-scheme: dark;
+
+  /* ------------------------------------------------ brand palette (qpix.py PAL) */
+  --px-K: #0a0e24;  /* sprite outline, darkest navy */
+  --px-N: #1c2b5e;  /* navy back */
+  --px-B: #2d5aa8;  /* glacier blue */
+  --px-b: #6cb4ec;  /* ice blue */
+  --px-w: #cfe9fb;  /* ice shade */
+  --px-W: #f5fbff;  /* snow */
+  --px-O: #ff9a3c;  /* Qelvin feet and beak */
+  --px-o: #d4601a;  /* Qelvin orange shade */
+  --px-C: #3ff0ff;  /* qubit cyan */
+  --px-a1: #2bffb0; /* aurora green */
+  --px-a2: #29c7ff; /* aurora blue */
+  --px-Y: #ffd24a;  /* gold */
+  --px-y: #b8891e;  /* gold shade */
+  --px-G: #8a93b8;  /* steel */
+  --px-R: #ff4d6d;  /* blocked red */
+
+  /* ------------------------------------------------ night surfaces (navy, never violet) */
+  --night-0: #070a1c; /* page (s0) */
+  --night-1: #0a0e24; /* sunken: inputs, footer, wells (K) */
+  --night-2: #0f1736; /* panel, card, modal */
+  --night-3: #152048; /* raised: chip, secondary button, image well */
+  --night-4: #1c2b5e; /* active segment, selected row (N) */
+  --ink: #02040c;     /* solid offset shadows under frames */
+
+  /* frames: 2px pixel borders with notched corners (see components.css "pixel frame") */
+  --frame-1: #22336a; /* panels, cards at rest (decorative) */
+  --frame-2: #3a6cc0; /* controls at rest: 3.4 night-2, 3.1 night-3 (WCAG 1.4.11) */
+  --frame-3: #6cb4ec; /* hover / selected / focus-within */
+
+  /* ------------------------------------------------ text */
+  --text: #f5fbff;     /* snow. 18.8 night-0, 16.8 night-2, 12.9 night-4 */
+  --text-2: #b4c6e2;   /* frost. 11.3 night-0, 10.1 night-2, 7.8 night-4 */
+  --text-3: #8497c2;   /* steel. 6.7 night-0, 6.0 night-2, 5.4 night-3, 4.6 night-4 */
+  --text-inv: #0a0e24; /* ink on orange 9.0, gold 13.2, red 5.9, ice 8.5, aurora 14.6 */
+
+  /* ------------------------------------------------ accents */
+  /* Qelvin orange: primary actions only */
+  --qelvin: #ff9a3c;
+  --qelvin-hi: #ffb466;
+  --qelvin-lo: #d4601a;
+  --qelvin-wash: rgba(255, 154, 60, 0.12);
+  --qelvin-edge: #7a3d14;
+  /* glacier ice: links, info, selection, focus */
+  --ice: #6cb4ec;        /* 8.8 night-0, 7.8 night-2 */
+  --ice-2: #2d5aa8;
+  --ice-3: #cfe9fb;
+  --ice-wash: rgba(108, 180, 236, 0.10);
+  --ice-edge: #2d5aa8;
+  /* aurora green: live, success, PQ status */
+  --aurora: #2bffb0;     /* 15.0 night-0 */
+  --aurora-2: #29c7ff;
+  --aurora-wash: rgba(43, 255, 176, 0.10);
+  --aurora-edge: #1b7a5c;
+  /* gold: official (house collection), rare, admin */
+  --gold: #ffd24a;       /* 13.6 night-0 */
+  --gold-2: #b8891e;
+  --gold-hi: #ffe596;
+  --gold-wash: rgba(255, 210, 74, 0.10);
+  --gold-edge: #8a6716;
+  /* red: errors and destructive actions */
+  --danger: #ff6f88;     /* text on night: 7.4 night-0, 5.9 night-3 */
+  --danger-btn: #ff4d6d; /* fill with ink text 5.9 */
+  --danger-lo: #b8324f;
+  --danger-wash: rgba(255, 77, 109, 0.10);
+  --danger-edge: #8c2b42;
+  --cyan: #3ff0ff;
+
+  /* ------------------------------------------------ legacy names (pages still use them) */
+  --bg-0: var(--night-0);
+  --bg-1: var(--night-1);
+  --bg-2: var(--night-2);
+  --bg-3: var(--night-3);
+  --bg-4: var(--night-4);
+  --glass: var(--night-2);          /* solid: no frosted blur in this identity */
+  --glass-strong: var(--night-1);
+  --glass-header: var(--night-1);
+  --scrim: rgba(2, 4, 12, 0.78);
+  --sunken: var(--night-1);
+  --line: #18244c;   /* 1px hairlines inside panels */
+  --line-2: #22336a;
+  --line-3: #2d5aa8;
+  --panel-grad: var(--night-2);
+  --modal-grad: var(--night-2);
+  --fill-1: rgba(108, 180, 236, 0.04);
+  --fill-2: rgba(108, 180, 236, 0.08);
+  --fill-3: rgba(108, 180, 236, 0.13);
+  --track: #0a0e24;
+  /* house tone (scarf) is gold */
+  --scarf: var(--gold);
+  --scarf-2: var(--gold-2);
+  --scarf-btn: var(--gold);
+  --scarf-wash: var(--gold-wash);
+  --scarf-edge: var(--gold-edge);
+  --scarf-text: var(--gold-hi);
+  --feet: var(--qelvin);
+  --feet-wash: var(--qelvin-wash);
+  --feet-edge: var(--qelvin-edge);
+  /* flat fills: gradients are not part of this identity */
+  --grad-progress: linear-gradient(var(--aurora), var(--aurora));
+  --grad-primary: linear-gradient(var(--qelvin), var(--qelvin));
+  --grad-primary-hover: linear-gradient(var(--qelvin-hi), var(--qelvin-hi));
+  --grad-official: linear-gradient(var(--gold), var(--gold));
+  --grad-official-pill: linear-gradient(var(--gold-wash), var(--gold-wash));
+  --grad-danger-btn: linear-gradient(var(--danger-btn), var(--danger-btn));
+  --grad-nav: linear-gradient(var(--qelvin), var(--qelvin));
+
+  /* ------------------------------------------------ typography */
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif; /* big numbers (KPIs, prices), with "opsz" 32 */
+  --font-brand: "Pixelify Sans", var(--font-sans); /* headings, buttons, nav, tabs */
+  --font-pixel: "Silkscreen", ui-monospace, monospace; /* badges, kickers, table heads */
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  --fs-10: 10px; --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-15: 15px;
+  --fs-16: 16px; --fs-18: 18px; --fs-20: 20px; --fs-24: 24px; --fs-32: 32px; --fs-34: 34px;
+  --fs-36: 36px; --fs-48: 48px;
+  --lh-tight: 1.05; --lh-head: 1.2; --lh-body: 1.5;
+
+  /* spacing (4px base) */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px;
+  --s-8: 32px; --s-10: 40px; --s-12: 48px; --s-14: 56px; --s-16: 64px;
+
+  /* layout */
+  --page-max: 1440px;
+  --gutter: 32px;      /* <1100: 20px, <640: 16px */
+  --header-h: 64px;    /* <640: 56px */
+  --bottom-bar-h: 0px; /* 64px on mobile only */
+  --sidebar-w: 272px;
+  --rail-w: 384px;
+  --section-gap: 56px; /* 40px on mobile */
+  --toast-w: 360px;
+  --modal-w: 480px;
+
+  /* radii: pixel corners come from frames, not border-radius */
+  --r-xs: 0; --r-sm: 0; --r-md: 0; --r-lg: 0; --r-xl: 0; --r-2xl: 0; --r-pill: 0;
+
+  /* elevation: hard, unblurred offset shadows */
+  --e-1: 0 2px 0 0 var(--ink);
+  --e-2: 0 4px 0 0 var(--ink);
+  --e-3: 0 6px 0 0 var(--ink);
+  --e-card-hover: 0 6px 0 0 var(--ink);
+  --e-primary: 0 4px 0 0 var(--ink);
+  --e-primary-hover: 0 6px 0 0 var(--ink);
+  --glow-ice: 0 0 0 2px var(--ice);
+  --focus: var(--cyan);
+  --focus-ring: 0 0 0 2px var(--night-0), 0 0 0 4px var(--focus);
+  --focus-halo: 0 0 0 2px var(--ice);
+  --danger-halo: 0 0 0 2px var(--danger);
+
+  /* z-index */
+  --z-backdrop: -1;
+  --z-base: 0; --z-raised: 10; --z-sticky-toolbar: 30; --z-header: 50; --z-bottom-bar: 55;
+  --z-dropdown: 60; --z-sheet: 70; --z-scrim: 80; --z-modal: 90; --z-toast: 100; --z-tooltip: 110;
+
+  /* motion: quick ease-out for UI, steps() for pixel moments */
+  --dur-1: 120ms;  /* press, hover lift */
+  --dur-2: 160ms;  /* colour, frame, toggles */
+  --dur-3: 200ms;  /* card lift, modal, quick-buy */
+  --dur-4: 320ms;  /* toast, page-in */
+  --dur-5: 600ms;  /* progress fill */
+  --dur-ticker: 900ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-step-2: steps(2, end); /* hover lift / press */
+  --ease-step-4: steps(4, end); /* pixel brand moments */
+  --px: 3; /* backdrop pixel scale: 2 on phones, 3 desktop, 4 on wide screens */
+}
+
+@media (max-width: 1099px) {
+  :root { --gutter: 20px; }
+}
+@media (max-width: 639px) {
+  :root { --gutter: 16px; --header-h: 56px; --bottom-bar-h: 64px; --section-gap: 40px; --px: 2; }
+}
+@media (min-width: 1700px) {
+  :root { --px: 4; }
+}

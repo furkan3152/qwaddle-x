@@ -32,7 +32,7 @@ export interface RecoveryKey {
 }
 
 const derive = (secret: Uint8Array, info: string, length: number) => {
-  if (secret.length < 32) throw new Error("A key secret needs at least 32 bytes");
+  if (secret.length < 20) throw new Error("A key secret needs at least 20 bytes");
   return hkdf(sha256, secret, toBytes("qwaddle-nest-v1"), toBytes(info), length);
 };
 

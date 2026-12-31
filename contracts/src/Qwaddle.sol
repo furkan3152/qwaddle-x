@@ -81,11 +81,14 @@ contract Qwaddle {
         return nests.isNest(who) || hasUpgradedWallet(who);
     }
 
+    /// @notice True while `who` has its old key switched off. Owners can switch it back on, so this
+    ///         is asked every time, never remembered.
     function hasUpgradedWallet(address who) public view returns (bool) {
-        return who.code.length == 0 && policy.isEoaSignDisabled(who);
+        return policy.isEoaSignDisabled(who);
     }
 
-    /// @notice True if `who` holds X Layer's post-quantum badge.
+    /// @notice True if `who` holds X Layer's post-quantum badge. It says the owner took part, not
+    ///         that the old key is off, so it opens a door early and proves nothing else.
     function hasBadge(address who) public view returns (bool) {
         if (badge == address(0)) return false;
         (bool ok, bytes memory r) = badge.staticcall(abi.encodeWithSignature("balanceOf(address)", who));

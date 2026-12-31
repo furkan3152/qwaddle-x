@@ -2,9 +2,18 @@
   "name": "qwaddle-x",
   "private": true,
   "type": "module",
-  "workspaces": ["contracts", "packages/*", "app", "vendor/xlayer-pqc"],
+  "workspaces": [
+    "contracts",
+    "packages/*",
+    "app",
+    "server",
+    "vendor/xlayer-pqc"
+  ],
   "scripts": {
-    "build": "npm run build -w contracts && npm run build -w app",
-    "test": "npm test -w contracts"
+    "build": "npm run abi -w contracts && npm run build -w app",
+    "test": "npm test -w contracts && npm test -w server",
+    "proof": "npm run build -w contracts && npm run -s proof -w contracts --",
+    "chain": "npm run build -w contracts && npm run chain -w contracts",
+    "dev": "npm run dev -w app"
   }
 }

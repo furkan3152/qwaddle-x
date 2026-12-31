@@ -5,7 +5,11 @@
   "scripts": {
     "build": "hardhat build",
     "test": "hardhat test nodejs",
-    "proof": "node --experimental-strip-types --no-warnings scripts/live-proof.ts"
+    "proof": "node --experimental-strip-types --no-warnings scripts/live-proof.ts",
+    "abi": "hardhat build && node --experimental-strip-types --no-warnings scripts/export-abi.ts",
+    "chain": "node --experimental-strip-types --no-warnings scripts/local-chain.ts",
+    "invites": "node --experimental-strip-types --no-warnings scripts/invites.ts",
+    "deploy": "node --experimental-strip-types --no-warnings scripts/deploy.ts"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-viem": "^5.0.0",

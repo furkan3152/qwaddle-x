@@ -40,14 +40,15 @@ contract Collection is ERC721, IERC2981 {
     struct Schedule {
         bytes32 passRoot; // Merkle root of the addresses that hold a mint pass
         uint40 passStart;
-        uint40 badgeStart; // wallets that switched off their old key or hold X Layer's PQSBT
+        uint40 badgeStart; // holders of X Layer's PQSBT, and wallets that switched off their old key
         uint40 publicStart;
     }
 
     /**
-     * A mint pass belongs to an ordinary address: a token holder in a snapshot, or the
-     * one-time key inside an invite code. That address signs which account may use it, so a
-     * pass seen in the mempool is useless to anyone else.
+     * A mint pass belongs to an ordinary address: a token holder in a snapshot, the one-time
+     * key inside an invite code, or a wallet holding X Layer's PQSBT (no proof needed). That
+     * address signs which account may use it, so a pass seen in the mempool is useless to
+     * anyone else, and the signature can do nothing but let that account mint.
      */
     struct Pass {
         address holder;
@@ -245,17 +246,15 @@ contract Collection is ERC721, IERC2981 {
     function _enter(Pass calldata pass) private {
         Schedule memory s = schedule;
         if (_open(s.publicStart)) return;
-        if (pass.holder != address(0)) {
-            if (!_open(s.passStart)) revert NotOpen();
-            if (passUsed[pass.holder]) revert BadPass();
-            bytes32 leaf = keccak256(bytes.concat(keccak256(abi.encode(pass.holder))));
-            if (!MerkleProof.verifyCalldata(pass.proof, s.passRoot, leaf)) revert BadPass();
-            if (ECDSA.recover(passDigest(msg.sender), pass.signature) != pass.holder) revert BadPass();
-            passUsed[pass.holder] = true;
-            return;
+        if (pass.holder == address(0)) {
+            if (_open(s.badgeStart) && qwaddle.hasUpgradedWallet(msg.sender)) return;
+            revert NotOpen();
         }
-        if (_open(s.badgeStart) && (qwaddle.hasUpgradedWallet(msg.sender) || qwaddle.hasBadge(msg.sender))) return;
-        revert NotOpen();
+        bytes32 leaf = keccak256(bytes.concat(keccak256(abi.encode(pass.holder))));
+        bool listed = _open(s.passStart) && MerkleProof.verifyCalldata(pass.proof, s.passRoot, leaf);
+        if (!listed && !(_open(s.badgeStart) && qwaddle.hasBadge(pass.holder))) revert BadPass();
+        if (passUsed[pass.holder] || ECDSA.recover(passDigest(msg.sender), pass.signature) != pass.holder) revert BadPass();
+        passUsed[pass.holder] = true;
     }
 
     /// @notice What a pass holder signs (as a personal message) to let `account` use the pass.
@@ -374,11 +373,20 @@ contract Collection is ERC721, IERC2981 {
         return SSTORE2.read(_categories[c].traits[t].layer);
     }
 
-    /// @notice Owners of tokens `from`..`to`, in one call.
-    function ownersOf(uint256 from, uint256 to) external view returns (address[] memory out) {
-        out = new address[](to + 1 - from);
+    struct Token {
+        address owner;
+        uint32 moves;
+        bool unbroken;
+        bytes32 seed; // 0 while the art waits for its block
+    }
+
+    /// @notice Everything about tokens `from`..`to` in one call; the site draws them from this.
+    function tokens(uint256 from, uint256 to) external view returns (Token[] memory out) {
+        if (to > totalMinted) to = totalMinted;
+        if (from == 0 || from > to) return out;
+        out = new Token[](to + 1 - from);
         for (uint256 i = from; i <= to; ++i) {
-            out[i - from] = _ownerOf(i);
+            out[i - from] = Token(_ownerOf(i), uint32(moves[i]), !_broken[i], _seed[i]);
         }
     }
 

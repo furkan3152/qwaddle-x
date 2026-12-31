@@ -1,0 +1,46 @@
+import { useEffect, useState } from "react";
+import type { Address } from "viem";
+import { leaveOverlaysTo } from "./lib/overlayHistory";
+
+/** #/, #/c/<address>, #/c/<address>/<id>, #/create, #/nest, #/heist, #/check, #/check/<address>. */
+export type Route =
+  | { page: "explore" }
+  | { page: "collection"; address: Address }
+  | { page: "item"; address: Address; id: number }
+  | { page: "create" }
+  | { page: "nest" }
+  | { page: "heist" }
+  | { page: "check"; address?: Address }
+  | { page: "notfound" };
+
+export function parse(hash: string): Route {
+  const [a, b, c, ...rest] = hash.replace(/^#\/?/, "").replace(/\?.*$/, "").split("/").filter(Boolean);
+  if (!a) return { page: "explore" };
+  const addr = b && /^0x[0-9a-fA-F]{40}$/.test(b) ? (b as Address) : null;
+  if (a === "c" && addr && !rest.length) {
+    if (!c) return { page: "collection", address: addr };
+    if (/^\d{1,5}$/.test(c)) return { page: "item", address: addr, id: Number(c) };
+  }
+  if (a === "check" && !c) return b && !addr ? { page: "notfound" } : { page: "check", address: addr ?? undefined };
+  if ((a === "create" || a === "nest" || a === "heist") && !b) return { page: a };
+  return { page: "notfound" };
+}
+
+export const query = (key: string) => new URLSearchParams(location.hash.split("?")[1] ?? "").get(key);
+
+export function useRoute(): Route {
+  const [route, setRoute] = useState(() => parse(location.hash));
+  useEffect(() => {
+    const on = () => {
+      setRoute(parse(location.hash));
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return route;
+}
+
+export const go = (path: string) => {
+  if (!leaveOverlaysTo(`#${path}`)) location.hash = path;
+};

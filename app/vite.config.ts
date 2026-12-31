@@ -1,0 +1,21 @@
+import react from "@vitejs/plugin-react";
+import { defineConfig, loadEnv } from "vite";
+
+/** The built page may only talk to the chain and to our own server. */
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), "VITE_");
+  const connect = [env.VITE_RPC_URL || "https://rpc.xlayer.tech", "https://rpc.xlayer.tech", "https://testrpc.xlayer.tech", env.VITE_SERVER_URL]
+    .filter(Boolean).map((u) => new URL(u!).origin);
+  const policy = [
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self'",
+    `connect-src 'self' ${[...new Set(connect)].join(" ")}`, "worker-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
+  ].join("; ");
+  return {
+    plugins: [
+      react(),
+      { name: "csp", apply: "build", transformIndexHtml: () => [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: policy }, injectTo: "head-prepend" as const }] },
+    ],
+    worker: { format: "es" },
+    build: { target: "es2022" },
+  };
+});

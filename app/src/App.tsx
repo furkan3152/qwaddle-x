@@ -1,0 +1,54 @@
+import { lazy, Suspense, useEffect } from "react";
+import { Backdrop } from "./components/Backdrop";
+import { ButtonLink } from "./components/Button";
+import { OpenNestDialog, WalletPicker } from "./components/OpenNest";
+import { EmptyState } from "./components/parts";
+import { Loading } from "./components/Qelvin";
+import { Footer, Header, TabBar } from "./components/Shell";
+import { ToastRegion } from "./components/Toasts";
+import { Home } from "./pages/Home";
+import { useRoute, type Route } from "./router";
+
+const CollectionPage = lazy(() => import("./pages/Collection").then((m) => ({ default: m.CollectionPage })));
+const ItemPage = lazy(() => import("./pages/Item").then((m) => ({ default: m.ItemPage })));
+const NestPage = lazy(() => import("./pages/Nest").then((m) => ({ default: m.NestPage })));
+const CreatePage = lazy(() => import("./pages/Create").then((m) => ({ default: m.CreatePage })));
+const HeistPage = lazy(() => import("./pages/Heist").then((m) => ({ default: m.HeistPage })));
+const CheckPage = lazy(() => import("./pages/Check").then((m) => ({ default: m.CheckPage })));
+
+const TITLES: Record<Route["page"], string> = {
+  explore: "Quantum-protected NFTs on X Layer", collection: "Collection", item: "NFT", create: "Launch a collection", nest: "My Nest",
+  heist: "Steal this penguin", check: "Is my wallet quantum-safe?", notfound: "Not found",
+};
+
+export function App() {
+  const r = useRoute();
+  const key = r.page === "collection" ? r.address : r.page === "item" ? `${r.address}/${r.id}` : r.page;
+  useEffect(() => { document.title = r.page === "explore" ? `Qwaddle: ${TITLES.explore}` : `${TITLES[r.page]} · Qwaddle`; }, [r.page]);
+  return (
+    <div className="app">
+      <Backdrop />
+      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
+      <Header route={r} />
+      <main id="main" className="main" tabIndex={-1}>
+        <Suspense fallback={<div className="page"><Loading /></div>}>
+          <div key={key} className="page-in">
+            {r.page === "explore" && <Home />}
+            {r.page === "collection" && <CollectionPage address={r.address} />}
+            {r.page === "item" && <ItemPage address={r.address} id={r.id} />}
+            {r.page === "nest" && <NestPage />}
+            {r.page === "create" && <CreatePage />}
+            {r.page === "heist" && <HeistPage />}
+            {r.page === "check" && <CheckPage address={r.address} />}
+            {r.page === "notfound" && <div className="page"><EmptyState as="h1" title="Nothing here" pose="think" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>Qelvin looked everywhere.</EmptyState></div>}
+          </div>
+        </Suspense>
+      </main>
+      <Footer />
+      <TabBar route={r} />
+      <OpenNestDialog />
+      <WalletPicker />
+      <ToastRegion />
+    </div>
+  );
+}
