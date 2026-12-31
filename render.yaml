@@ -1,0 +1,25 @@
+# The site and the small server that pays gas. VITE_* values are public.
+services:
+  - type: web
+    name: qwaddle-x
+    runtime: static
+    buildCommand: npm ci && npm run build -w app
+    staticPublishPath: app/dist
+    envVars:
+      - { key: VITE_CHAIN_ID, value: "196" }
+      - { key: VITE_SERVER_URL, sync: false }
+    headers:
+      - { path: /*, name: X-Frame-Options, value: DENY }
+      - { path: /*, name: X-Content-Type-Options, value: nosniff }
+      - { path: /*, name: Referrer-Policy, value: no-referrer }
+  - type: web
+    name: qwaddle-x-gas
+    runtime: node
+    buildCommand: npm ci
+    startCommand: npm start -w server
+    healthCheckPath: /health
+    envVars:
+      - { key: CHAIN_ID, value: "196" }
+      - { key: GAS_KEY, sync: false }
+      - { key: ALLOW_ORIGIN, sync: false }
+      - { key: PROXIES, sync: false } # measure it on the running service before opening
