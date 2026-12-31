@@ -2,7 +2,7 @@ import { executeDigest, mainKeyFrom, signMain } from "@qwaddle/nest";
 import { heistAbi, nestAbi } from "@qwaddle/nest/abi";
 import { BaseError, encodeFunctionData, toBytes, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Icon, type IconName } from "../components/Icon";
 import { Addr, ago, int, itemLink, LoadError, okb, TokenImg, useLoad } from "../components/kit";
@@ -33,6 +33,8 @@ export function HeistPage() {
   const [trying, setTrying] = useState<number | null>(null);
   const [answer, setAnswer] = useState<{ method: number; reason: string; tx: Transaction; hash?: Hex } | null>(null);
   const h = data?.h;
+  const verdict = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (answer) verdict.current?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }, [answer]);
 
   const attempt = async (method: number) => {
     if (!h || !deployment) return;
@@ -109,7 +111,7 @@ export function HeistPage() {
             </button>
           ))}
         </div>
-        <div aria-live="polite">
+        <div aria-live="polite" ref={verdict}>
           {answer && (
             <div className={`panel x-answer ${answer.reason === "It worked" ? "" : "refused"}`}>
               <div className="x-stamp">{answer.reason === "It worked" ? "It worked" : "Refused"}</div>

@@ -126,7 +126,7 @@
 .x-method:disabled { opacity: 0.7; }
 .x-answer { display: flex; align-items: center; gap: var(--s-6); margin-bottom: var(--s-5); padding: var(--s-5); }
 .x-answer.refused .x-stamp { color: var(--danger); transform: rotate(-4deg); animation: x-stamp 180ms steps(3, end) both; }
-.x-answer a { color: var(--ice); }
+.x-answer a { display: inline-flex; align-items: center; gap: 6px; color: var(--ice); }
 @keyframes x-stamp { from { transform: rotate(-4deg) scale(1.8); opacity: 0; } }
 
 /* ---------------------------------------------------------------- check */

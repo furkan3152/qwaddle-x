@@ -138,6 +138,7 @@ for (const [i, name] of ["Use the leaked wallet key", "Bring my own quantum key"
   await ann.page.locator(".x-answer", { hasText: "bad signature" }).waitFor({ timeout: 30_000 });
   await ann.page.getByText("Your attempt is on the record").waitFor();
   await ann.page.waitForTimeout(1500);
+  assert.ok(await ann.page.locator(".x-answer").evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "the verdict is on screen");
   if (!i) await ann.shot("heist");
   step(`heist refused: ${name}`);
 }
