@@ -201,7 +201,7 @@ step("recovery started; the old device shows the alarm and can stop it");
 if (process.env.TIME_TRAVEL !== "0") {
   await rpc("evm_increaseTime", [2 * 86400 + 60]);
   await rpc("evm_mine");
-  await again.page.clock.install({ time: Date.now() + 2 * 86400_000 + 120_000 });
+  await again.page.clock.install({ time: Number((await rpc("eth_getBlockByNumber", ["latest", false])).timestamp) * 1000 + 120_000 });
   await again.page.reload();
   await again.page.getByText("I lost my key and have a recovery code").click();
   await again.page.getByRole("textbox", { name: "Address of the Nest" }).fill(nest);
