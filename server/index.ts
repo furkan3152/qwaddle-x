@@ -1,5 +1,7 @@
 /**
- * Pays the gas of free mints, market actions and heist attempts, and reveals fresh art.
+ * Pays the gas of free mints, market actions and heist attempts, and reveals fresh art. It also
+ * carries any other signed Nest action that repays its gas in the same batch, so the owner of a
+ * Nest with some OKB never needs an ordinary wallet.
  *
  *   CHAIN_ID       196, 1952 or 31337
  *   GAS_KEY        ordinary private key with a little OKB; never used for anything else
@@ -14,13 +16,14 @@ import { createServer } from "node:http";
 import { collectionAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
 import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http, isAddress, isHex, keccak256, parseEther, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { judge, Limit, visitor } from "./rules.ts";
+import { judge, Limit, MAX_PAID, visitor } from "./rules.ts";
 
 const CHAIN_ID = Number(process.env.CHAIN_ID ?? 196);
 const RPC = process.env.RPC_URL ?? { 196: "https://rpc.xlayer.tech", 1952: "https://testrpc.xlayer.tech/terigon", 31337: "http://127.0.0.1:8546" }[CHAIN_ID]!;
 const ORIGIN = process.env.ALLOW_ORIGIN ?? "*";
 const DAILY = parseEther(process.env.DAILY_OKB ?? "0.02");
 const MAX_GAS = 1_500_000n;
+const MAX_PAID_GAS = 60_000_000n;
 const d = JSON.parse(readFileSync(new URL(`../app/public/deployments/${CHAIN_ID}.json`, import.meta.url), "utf8")) as Record<string, Address>;
 
 const chain = defineChain({ id: CHAIN_ID, name: "X Layer", nativeCurrency: { name: "OKB", symbol: "OKB", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
@@ -29,16 +32,17 @@ const account = privateKeyToAccount(process.env.GAS_KEY as Hex);
 const wallet = createWalletClient({ account, chain, transport: http(RPC) });
 
 const places = {
-  nests: d.nests!, market: d.market!, heist: d.heist,
+  nests: d.nests!, market: d.market!, heist: d.heist, payer: account.address,
   isNest: (a: Address) => pub.readContract({ address: d.nests!, abi: nestFactoryAbi, functionName: "isNest", args: [a] }),
   isCollection: (a: Address) => pub.readContract({ address: d.qwaddle!, abi: qwaddleAbi, functionName: "isCollection", args: [a] }),
 };
 const HOUR = 3_600_000;
 const PROXIES = Number(process.env.PROXIES ?? 0);
 const perNest = new Limit(30, 24 * HOUR);
-const perPlace = { mint: new Limit(5, 24 * HOUR), action: new Limit(40, 24 * HOUR), heist: new Limit(12, HOUR) };
+const perPlace = { mint: new Limit(5, 24 * HOUR), action: new Limit(40, 24 * HOUR), heist: new Limit(12, HOUR), paid: new Limit(1500, 24 * HOUR) };
+const knocks = new Limit(90, 60_000); // before anything that costs us a question to the chain
 /** Shares of the day's money, so that a crowd at one door cannot shut the others. */
-const SHARE = { mint: 40n, action: 25n, heist: 10n, reveal: 25n };
+const SHARE = { mint: 40n, action: 25n, heist: 10n, reveal: 25n, paid: 0n };
 type Kind = keyof typeof SHARE;
 const spending: { at: number; wei: bigint; kind: Kind }[] = [];
 const spentToday = (kind?: Kind) => {
@@ -51,29 +55,47 @@ const recent = new Limit(1, 10 * 60_000); // the same signed batch is paid for o
 let line: Promise<unknown> = Promise.resolve();
 let waiting = 0;
 const inLine = <T>(f: () => Promise<T>): Promise<T> => {
-  if (waiting >= 40) throw new Error("Slow down a little, or let your wallet send it.");
+  if (waiting >= 60) throw new Error("Slow down a little and try again.");
   waiting++;
   const p = line.then(f, f).finally(() => waiting--);
   line = p.catch(() => {});
   return p;
 };
-/** `fair` runs once the chain has said it would accept this, so refused rubbish counts against nobody but its sender. */
-const send = (to: Address, data: Hex, kind: Kind, fair: () => void = () => {}) => inLine(async () => {
-  const estimate = await pub.estimateGas({ account, to, data }); // reverts here if the chain would refuse it
+let next = 0;
+let sentAt = 0;
+/** The public RPC is many nodes and some lag, so the nonce is the higher of theirs and ours. */
+async function nonce(): Promise<number> {
+  const theirs = await pub.getTransactionCount({ address: account.address, blockTag: "pending" });
+  if (Date.now() - sentAt > 60_000) next = 0; // long quiet: whatever we remember is settled or lost
+  return Math.max(theirs, next);
+}
+
+/** `fair` runs once everything else is fine, so a refusal never uses up somebody's allowance. */
+const send = (to: Address, data: Hex, kind: Kind, repays = 0n, fair: () => void = () => {}) => inLine(async () => {
+  const [estimate, price] = await Promise.all([pub.estimateGas({ account, to, data }), pub.getGasPrice()]); // reverts here if the chain would refuse it
+  if (kind === "paid") {
+    if (repays < (estimate * price * 21n) / 20n) throw new Error("The gas price just went up. Try again.");
+    if (estimate > MAX_PAID_GAS) throw new Error("Too large for one transaction.");
+  }
+  // A mint may also have to draw earlier tokens once its block arrives.
+  const gas = (estimate * 12n) / 10n + (kind === "mint" || kind === "paid" ? 200_000n : 0n) + (kind === "reveal" ? 400_000n : 0n);
+  const cost = gas * price;
+  if (kind !== "paid") {
+    if (gas > MAX_GAS) throw new Error("Too large for a free ride.");
+    if (spentToday() + cost > DAILY || spentToday(kind) + cost > (DAILY * SHARE[kind]) / 100n) throw new Error("Today's free gas is used up.");
+  }
   fair();
-  // A mint may also have to draw up to four earlier tokens once its block arrives.
-  const gas = (estimate * 12n) / 10n + (kind === "mint" ? 150_000n : 0n) + (kind === "reveal" ? 60_000n : 0n);
-  if (gas > MAX_GAS) throw new Error("Too large for a free ride. Your wallet can send it.");
-  const cost = gas * (await pub.getGasPrice());
-  if (spentToday() + cost > DAILY || spentToday(kind) + cost > (DAILY * SHARE[kind]) / 100n) throw new Error("Today's free gas is used up. Your wallet can send it.");
-  spending.push({ at: Date.now(), wei: cost, kind }); // before sending: an unanswered broadcast may still land
-  const hash = await wallet.sendTransaction({ to, data, gas, nonce: await pub.getTransactionCount({ address: account.address, blockTag: "pending" }) });
+  if (kind !== "paid") spending.push({ at: Date.now(), wei: cost, kind }); // before sending: an unanswered broadcast may still land
+  const n = await nonce();
+  const hash = await wallet.sendTransaction({ to, data, gas, gasPrice: price, nonce: n });
+  next = n + 1;
+  sentAt = Date.now();
   return hash;
 });
 
 const plain = (e: unknown) => {
   const m = e instanceof Error ? e.message : "";
-  return /free ride|free gas|pay for|own wallet|Slow down/.test(m) ? m.split("\n")[0]! : "The chain would refuse this right now.";
+  return /free ride|free gas|pay for|its own gas|gas price|one transaction|Slow down/.test(m) ? m.split("\n")[0]! : "The chain would refuse this right now.";
 };
 
 createServer(async (req, res) => {
@@ -84,41 +106,51 @@ createServer(async (req, res) => {
   try {
     if (req.method === "OPTIONS") return say(204, {});
     if (req.method === "GET" && req.url === "/health") {
-      return say(200, { chain: CHAIN_ID, payer: account.address, okb: formatEther(await pub.getBalance({ address: account.address })), spentToday: formatEther(spentToday()) });
+      return say(200, { chain: CHAIN_ID, payer: account.address, okb: formatEther(await pub.getBalance({ address: account.address })), spentToday: formatEther(spentToday()), proxies: PROXIES });
     }
     if (req.method !== "POST" || req.url !== "/send") return say(404, { error: "Not here" });
+    const slow = "Slow down a little and try again.";
+    const from = visitor(req.headers["x-forwarded-for"], req.socket.remoteAddress, PROXIES);
+    if (!knocks.take(from)) return say(429, { error: slow });
     let body = "";
-    for await (const chunk of req) if ((body += chunk).length > 60_000) return say(413, { error: "Too large for a free ride. Your wallet can send it." });
+    for await (const chunk of req) if ((body += chunk).length > 2 * MAX_PAID + 1000) return say(413, { error: "Too large for one transaction." });
     const { to, data } = JSON.parse(body);
     if (!isAddress(to) || !isHex(data)) return say(400, { error: "Not a transaction" });
     const v = await judge(to, data, places);
-    const slow = "Slow down a little, or let your wallet send it.";
-    if (!perPlace[v.kind].take(visitor(req.headers["x-forwarded-for"], req.socket.remoteAddress, PROXIES))) return say(429, { error: slow });
-    const hash = await send(to, data, v.kind, () => {
-      if (!recent.take(keccak256(data)) || (v.kind !== "heist" && !perNest.take(v.who))) throw new Error(slow);
+    if (!perPlace[v.kind].take(from)) return say(429, { error: slow });
+    const hash = await send(to, data, v.kind, v.repays, () => {
+      if (["mint", "action"].includes(v.kind) && !perNest.take(v.who)) throw new Error(slow);
+      if (!recent.take(keccak256(data))) throw new Error(slow);
     });
     return say(200, { hash });
   } catch (e) {
     return say(400, { error: plain(e) });
   }
-}).listen(Number(process.env.PORT ?? 8787), () => console.log(`Gas server on chain ${CHAIN_ID}, paying from ${account.address}`));
+}).listen(Number(process.env.PORT ?? 8787), () => {
+  console.log(`Gas server on chain ${CHAIN_ID}, paying from ${account.address}`);
+  if (CHAIN_ID === 196 && !PROXIES) console.warn("PROXIES is 0: behind a host's proxy, all visitors would share one allowance");
+});
 
 /** Reveals waiting art, so nobody has to think about it. */
+const revealedAt = new Map<Address, number>();
+const perCollection = new Limit(60, 24 * HOUR); // so one busy or hostile collection cannot use up the others' share
 async function reveal() {
   const newest = await pub.readContract({ address: d.qwaddle!, abi: qwaddleAbi, functionName: "collections", args: [0n, 40n] });
   // Genesis always, however many collections came after it.
   for (const address of new Set([...(d.genesis ? [d.genesis] : []), ...newest])) {
-    const [minted, revealed] = await Promise.all([
-      pub.readContract({ address, abi: collectionAbi, functionName: "totalMinted" }),
-      pub.readContract({ address, abi: collectionAbi, functionName: "revealed" }),
-    ]);
-    if (minted <= revealed) continue;
-    const [at, block] = await Promise.all([
-      pub.readContract({ address, abi: collectionAbi, functionName: "drawBlockOf", args: [BigInt(revealed + 1)] }),
-      pub.getBlockNumber({ cacheTime: 0 }),
-    ]);
-    if (block > at) await send(address, encodeFunctionData({ abi: collectionAbi, functionName: "reveal", args: [20n] }), "reveal");
+    if (Date.now() - (revealedAt.get(address) ?? 0) < 10_000) continue; // the node we ask may not have seen our last one yet
+    try {
+      const read = { address, abi: collectionAbi } as const;
+      const [minted, revealed] = await Promise.all([pub.readContract({ ...read, functionName: "totalMinted" }), pub.readContract({ ...read, functionName: "revealed" })]);
+      if (minted <= revealed) continue;
+      const [at, block] = await Promise.all([pub.readContract({ ...read, functionName: "drawBlockOf", args: [BigInt(revealed + 1)] }), pub.getBlockNumber({ cacheTime: 0 })]);
+      if (block <= at || (address !== d.genesis && !perCollection.take(address))) continue;
+      revealedAt.set(address, Date.now());
+      await send(address, encodeFunctionData({ abi: collectionAbi, functionName: "reveal", args: [15n] }), "reveal");
+    } catch (e) {
+      console.error(`reveal ${address}:`, e instanceof Error ? e.message.split("\n")[0] : e);
+    }
   }
 }
-const tick = () => reveal().catch((e) => console.error("reveal:", e instanceof Error ? e.message.split("\n")[0] : e)).finally(() => setTimeout(tick, 4000));
+const tick = () => reveal().catch((e) => console.error("reveal:", e instanceof Error ? e.message.split("\n")[0] : e)).finally(() => setTimeout(tick, 3000));
 void tick();

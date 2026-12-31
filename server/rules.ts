@@ -8,6 +8,8 @@ import { decodeFunctionData, type Abi, type Address, type Hex } from "viem";
 export interface Places {
   nests: Address;
   market: Address;
+  /** Our own gas-paying address. */
+  payer: Address;
   heist?: Address;
   /** Asked of the chain. */
   isNest: (a: Address) => Promise<boolean>;
@@ -16,50 +18,60 @@ export interface Places {
 export interface Verdict {
   /** Whose budget this comes from. */
   who: string;
-  kind: "mint" | "action" | "heist";
+  /** "paid": the batch itself pays us back `repays`, so it may do anything the Nest's owner signed. */
+  kind: "mint" | "action" | "heist" | "paid";
+  repays: bigint;
 }
 
 const same = (a: string, b?: string) => !!b && a.toLowerCase() === b.toLowerCase();
 const fnOf = (abi: Abi, data: Hex) => decodeFunctionData({ abi, data });
+const NO = "Not something we pay for";
 export const MAX_CALLS = 6;
+/** Bytes of calldata: for free, and when the batch repays us. X Layer itself takes 128 KB. */
+export const MAX_FREE = 24_000;
+export const MAX_PAID = 125_000;
 
-/** Throws a sentence for the visitor when the server will not pay. */
+/** Throws a sentence for the visitor when the server will not send it. */
 export async function judge(to: Address, data: Hex, p: Places): Promise<Verdict> {
-  if (data.length > 2 * 24_000) throw new Error("Too large for a free ride. Your wallet can send it.");
+  const size = data.length / 2;
+  if (size > MAX_PAID) throw new Error("Too large for one transaction.");
   if (same(to, p.heist)) {
-    const { functionName } = fnOf(heistAbi as Abi, data);
-    if (functionName !== "attempt") throw new Error("Not something we pay for");
-    return { who: "heist", kind: "heist" };
+    if (size > MAX_FREE || fnOf(heistAbi as Abi, data).functionName !== "attempt") throw new Error(NO);
+    return { who: "heist", kind: "heist", repays: 0n };
   }
   let nest: string;
   let calls: { to: Address; value: bigint; data: Hex }[];
   if (same(to, p.nests)) {
     const d = fnOf(nestFactoryAbi as Abi, data);
-    if (d.functionName !== "createAndExecute") throw new Error("Not something we pay for");
+    if (d.functionName !== "createAndExecute") throw new Error(NO);
     nest = `${d.args![0]}:${d.args![1]}`;
     calls = d.args![2] as typeof calls;
   } else {
-    if (!(await p.isNest(to))) throw new Error("Not something we pay for");
+    if (!(await p.isNest(to))) throw new Error(NO);
     const d = fnOf(nestAbi as Abi, data);
-    if (d.functionName !== "execute") throw new Error("Not something we pay for");
+    if (d.functionName !== "execute") throw new Error(NO);
     nest = to.toLowerCase();
     calls = d.args![0] as typeof calls;
   }
-  if (!calls.length || calls.length > MAX_CALLS) throw new Error("Not something we pay for");
+  const repays = calls.filter((c) => same(c.to, p.payer) && c.data === "0x").reduce((s, c) => s + c.value, 0n);
+  if (repays > 0n) return { who: nest, kind: "paid", repays };
+
+  if (size > MAX_FREE || !calls.length || calls.length > MAX_CALLS) throw new Error(NO);
   let kind: Verdict["kind"] = "action";
   for (const c of calls) {
-    if (c.value !== 0n) throw new Error("This one moves OKB, so your own wallet pays its gas.");
+    if (c.value !== 0n) throw new Error("This one moves OKB, so it pays its own gas.");
     if (same(c.to, p.market)) {
-      if (!["list", "cancel"].includes(fnOf(marketAbi as Abi, c.data).functionName)) throw new Error("Not something we pay for");
+      if (!["list", "cancel"].includes(fnOf(marketAbi as Abi, c.data).functionName)) throw new Error(NO);
     } else if (same(c.to, nest)) {
-      if (!["cancelRecovery", "setRecoveryKey", "setMainKey"].includes(fnOf(nestAbi as Abi, c.data).functionName)) throw new Error("Not something we pay for");
+      if (!["cancelRecovery", "setRecoveryKey", "setMainKey"].includes(fnOf(nestAbi as Abi, c.data).functionName)) throw new Error(NO);
     } else if (await p.isCollection(c.to)) {
-      const f = fnOf(collectionAbi as Abi, c.data).functionName;
-      if (f === "mint") kind = "mint";
-      else if (!["approve", "transferFrom"].includes(f)) throw new Error("Launching is on you: your own wallet pays its gas.");
-    } else throw new Error("Not something we pay for");
+      const d = fnOf(collectionAbi as Abi, c.data);
+      if (d.functionName === "mint") kind = "mint";
+      // Approving anyone but the market is never needed here, and is how NFTs get stolen elsewhere.
+      else if (d.functionName === "approve" ? !same(String(d.args![0]), p.market) && !/^0x0+$/.test(String(d.args![0])) : d.functionName !== "transferFrom") throw new Error(NO);
+    } else throw new Error(NO);
   }
-  return { who: nest, kind };
+  return { who: nest, kind, repays: 0n };
 }
 
 /** Counts per key in a sliding window. */
@@ -90,5 +102,14 @@ export class Limit {
  */
 export function visitor(header: string | string[] | undefined, socket: string | undefined, proxies: number): string {
   const seen = String(header ?? "").split(",").map((x) => x.trim()).filter(Boolean);
-  return (proxies > 0 && seen.at(-proxies)) || socket || "unknown";
+  const at = (proxies > 0 && seen.at(-proxies)) || socket || "unknown";
+  // One home or phone usually owns a whole IPv6 /64: the first four groups.
+  return at.includes(":") && !at.includes(".") ? expand(at).slice(0, 4).join(":") : at;
 }
+
+const expand = (ip: string): string[] => {
+  const [head = "", tail] = ip.split("::");
+  const a = head.split(":").filter(Boolean);
+  const b = (tail ?? "").split(":").filter(Boolean);
+  return tail === undefined ? a : [...a, ...Array<string>(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b];
+};

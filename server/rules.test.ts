@@ -5,8 +5,8 @@ import { encodeFunctionData, zeroAddress, type Abi, type Address, type Hex } fro
 import { judge, Limit, visitor } from "./rules.ts";
 
 const A = (n: number) => `0x${String(n).padStart(40, "0")}` as Address;
-const [nests, market, heist, nest, col, other] = [1, 2, 3, 4, 5, 6].map(A) as Address[];
-const p = { nests: nests!, market: market!, heist: heist!, isNest: async (a: Address) => a === nest, isCollection: async (a: Address) => a === col };
+const [nests, market, heist, nest, col, other, payer] = [1, 2, 3, 4, 5, 6, 7].map(A) as Address[];
+const p = { nests: nests!, market: market!, heist: heist!, payer: payer!, isNest: async (a: Address) => a === nest, isCollection: async (a: Address) => a === col };
 const enc = (abi: unknown, functionName: string, args: unknown[]) => encodeFunctionData({ abi: abi as Abi, functionName, args });
 const run = (calls: { to: Address; value: bigint; data: Hex }[]) => enc(nestAbi, "execute", [calls, 0n, "0x", "0x"]);
 const mint = { to: col!, value: 0n, data: enc(collectionAbi, "mint", [1n, { holder: zeroAddress, proof: [], signature: "0x" }]) };
@@ -27,6 +27,7 @@ test("refuses everything else", async () => {
   await bad(nest!, run([{ ...mint, value: 1n }])); // moves OKB
   await bad(nest!, run([{ ...mint, to: other! }])); // unknown contract
   await bad(nest!, run([{ to: col!, value: 0n, data: enc(collectionAbi, "seal", []) }])); // creators pay for launches
+  await bad(nest!, run([{ to: col!, value: 0n, data: enc(collectionAbi, "approve", [other, 1n]) }])); // the way NFTs get stolen
   await bad(nest!, run([]));
   await bad(nest!, run(Array(7).fill(mint)));
   await bad(nest!, "0x12345678");
@@ -41,4 +42,13 @@ test("a visitor cannot choose who they are", () => {
   assert.equal(visitor("fake, 2.2.2.2", "10.0.0.1", 1), "2.2.2.2");
   assert.equal(visitor("fake, 2.2.2.2, 3.3.3.3", "10.0.0.1", 2), "2.2.2.2");
   assert.equal(visitor(undefined, "10.0.0.1", 1), "10.0.0.1");
+  assert.equal(visitor(undefined, "2a00:1:2:3:4:5:6:7", 0), visitor(undefined, "2a00:1:2:3::9", 0));
+  assert.notEqual(visitor(undefined, "2a00:1:2:3::9", 0), visitor(undefined, "2a00:1:2:4::9", 0));
+});
+test("carries anything that repays its gas, and only then", async () => {
+  const anything = { to: other!, value: 5n, data: "0x" as Hex };
+  await assert.rejects(judge(nest!, run([anything]), p));
+  const v = await judge(nest!, run([anything, { to: payer!, value: 70n, data: "0x" }]), p);
+  assert.deepEqual([v.kind, v.repays], ["paid", 70n]);
+  await assert.rejects(judge(other!, run([anything, { to: payer!, value: 70n, data: "0x" }]), p)); // still only for Nests
 });

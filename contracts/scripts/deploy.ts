@@ -14,6 +14,10 @@
  *   heist, heistRecovery     32-byte secrets of the Nest that holds the heist's penguin
  *   heistWallet              ordinary key that really opens that Nest; it gets published
  *
+ * Genesis: GENESIS_SUPPLY (default 555), GENESIS_LIST (a JSON file of addresses) and
+ * GENESIS_DOORS ("badge,list,public"). All doors start closed. A run with GENESIS_DOORS opens the
+ * ones it names and closes the others, and can be repeated at any time.
+ *
  * Money never goes to any of those. TREASURY_KEYS="<main id>,<recovery id>" names the Nest that
  * receives fees and royalties; both ids are public and shown on the "My Nest" page of the site.
  * Outside mainnet it may be left out, and the studio Nest stands in.
@@ -23,7 +27,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { executeDigest, mainKeyFrom, recoveryKeyFrom, signMain, type Call, type MainKey } from "@qwaddle/nest";
-import { collectionAbi, nestAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
+import { collectionAbi, layersAbi, nestAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
+import { ACCOUNT_REGISTRY, EOA_POLICY, ML_DSA_VALIDATORS, PQSBT } from "@qwaddle/nest/xlayer";
 import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
 import {
   concat, createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http, parseEventLogs, toBytes, toHex, zeroAddress, zeroHash,
@@ -36,9 +41,6 @@ const NETS = {
   testnet: { id: 1952, rpc: "https://testrpc.xlayer.tech/terigon" },
   mainnet: { id: 196, rpc: "https://rpc.xlayer.tech" },
 } as const;
-/** X Layer's own contracts. The badge exists only on mainnet. */
-const POLICY = "0x97cfa1f04861fec1d3093caae908261fbe4e61ae" as Address;
-const PQSBT = "0xb6cfcef7bfa347e9976d2a22eec6b8e48002db04" as Address;
 
 const name = process.argv[2] as keyof typeof NETS;
 const net = NETS[name];
@@ -67,8 +69,8 @@ const target = { main: mainKeyFrom(toBytes(secrets.heist)), recovery: recoveryKe
 // ----------------------------------------------------------------- state
 
 const outFile = new URL(`../../app/public/deployments/${net.id}.json`, import.meta.url);
-type State = Partial<Record<"nests" | "renderer" | "implementation" | "qwaddle" | "market" | "studio" | "treasury" | "genesis" | "heistNest" | "heist", Address>> & {
-  chainId: number; heistWalletKey?: Hex; heistPublicKey?: Hex; heistOldSignature?: Hex; block?: number; policy?: Address; badge?: Address;
+type State = Partial<Record<"nests" | "renderer" | "layers" | "gallery" | "remote" | "implementation" | "qwaddle" | "market" | "studio" | "treasury" | "genesis" | "heistNest" | "heist", Address>> & {
+  chainId: number; heistWalletKey?: Hex; heistPublicKey?: Hex; heistOldSignature?: Hex; block?: number; policy?: Address; registry?: Address; badge?: Address;
 };
 let state: State = existsSync(outFile) ? JSON.parse(readFileSync(outFile, "utf8")) : { chainId: net.id };
 if (name === "local" && state.nests && !(await pub.getCode({ address: state.nests }))) state = { chainId: net.id };
@@ -117,7 +119,7 @@ const gasPrice = await pub.getGasPrice();
 console.log(`Qwaddle on ${name}, chain ${net.id}\n  pays the gas: ${account.address}, ${formatEther(balance)} OKB\n  gas price: ${formatEther(gasPrice, "gwei")} gwei`);
 console.log(`  about 60,000,000 gas in total: ${formatEther(gasPrice * 60_000_000n)} OKB`);
 if (name !== "local") {
-  const off = await pub.readContract({ address: POLICY, abi: qwaddlePolicy(), functionName: "isEoaSignDisabled", args: [account.address] });
+  const off = await pub.readContract({ address: EOA_POLICY, abi: qwaddlePolicy(), functionName: "isEoaSignDisabled", args: [account.address] });
   console.log(`  X Layer's EoaPolicy answers (${off})`);
 }
 if (!confirmed) {
@@ -133,8 +135,11 @@ if (name === "mainnet" && !treasuryKeys && !state.treasury) throw new Error("Say
 // ------------------------------------------------------------- contracts
 
 const nests = await deploy("nests", "pq/NestFactory.sol/NestFactory");
-const renderer = await deploy("renderer", "nft/PixelRenderer.sol/PixelRenderer");
-const implementation = await deploy("implementation", "nft/Collection.sol/Collection", [renderer]);
+const renderer = await deploy("renderer", "art/PixelRenderer.sol/PixelRenderer");
+const layers = await deploy("layers", "art/Layers.sol/Layers", [renderer]);
+const gallery = await deploy("gallery", "art/Gallery.sol/Gallery", [renderer]);
+const remote = await deploy("remote", "art/Remote.sol/Remote");
+const implementation = await deploy("implementation", "nft/Collection.sol/Collection", [layers, gallery, remote]);
 const openNest = async (what: "studio" | "treasury" | "heistNest", main: Hex, recovery: Hex, by: typeof wallet = wallet) => {
   if (state[what]) return state[what]!;
   const at = await pub.readContract({ address: nests, abi: nestFactoryAbi, functionName: "nestOf", args: [main, recovery] });
@@ -145,11 +150,18 @@ const openNest = async (what: "studio" | "treasury" | "heistNest", main: Hex, re
   return at;
 };
 const studio = await openNest("studio", house.main.id, house.recovery);
-const treasury = treasuryKeys ? await openNest("treasury", treasuryKeys[0]!, treasuryKeys[1]!) : studio;
-const policy = state.policy ?? (name === "local" ? await deploy("policy", "test/Stands.sol/PolicyStand") : POLICY);
+const treasury = treasuryKeys ? await openNest("treasury", treasuryKeys[0]!, treasuryKeys[1]!) : state.treasury ?? studio;
+if (treasuryKeys) {
+  // It can never be changed, so a resumed run must not quietly use another one.
+  const named = await pub.readContract({ address: nests, abi: nestFactoryAbi, functionName: "nestOf", args: [treasuryKeys[0]!, treasuryKeys[1]!] });
+  if (named !== treasury) throw new Error(`TREASURY_KEYS name ${named}, but an earlier run used ${treasury}`);
+}
+const policy = state.policy ?? (name === "local" ? await deploy("policy", "test/Stands.sol/PolicyStand") : EOA_POLICY);
+const registry = state.registry ?? (name === "local" ? await deploy("registry", "test/Stands.sol/RegistryStand") : name === "mainnet" ? ACCOUNT_REGISTRY : zeroAddress);
 const badge = state.badge ?? (name === "local" ? await deploy("badge", "test/Stands.sol/BadgeStand") : name === "mainnet" ? PQSBT : zeroAddress);
-save({ policy, badge });
-const hub = await deploy("qwaddle", "Qwaddle.sol/Qwaddle", [nests, policy, badge, treasury, implementation]);
+save({ policy, registry, badge });
+const hub = await deploy("qwaddle", "Qwaddle.sol/Qwaddle", [nests, policy, registry, ...ML_DSA_VALIDATORS, badge, treasury, implementation]);
+if ((await pub.readContract({ address: hub, abi: qwaddleAbi, functionName: "treasury" })) !== treasury) throw new Error("The hub pays another treasury");
 if (!state.market) save({ market: await pub.readContract({ address: hub, abi: qwaddleAbi, functionName: "market" }) });
 
 // --------------------------------------------------------------- genesis
@@ -161,11 +173,10 @@ const SUPPLY = Number(process.env.GENESIS_SUPPLY ?? 555);
 const listFile = process.env.GENESIS_LIST;
 const list: Address[] = listFile ? JSON.parse(readFileSync(listFile, "utf8")) : [];
 if (!state.genesis) {
-  // Opens to PQSBT holders and upgraded wallets at once; invites once a list is set; the public later.
   const config = {
-    name: art.name, symbol: art.symbol, description: art.description, maxSupply: SUPPLY, reserve: Math.min(20, Math.floor(SUPPLY / 10)), perAccount: 1,
-    royaltyBps: 500, price: 0n, payout: treasury,
-    schedule: { passRoot: zeroHash, passStart: 0, badgeStart: 0, publicStart: 0 },
+    name: art.name, symbol: art.symbol, description: art.description, link: "", art: 0, shuffled: false, maxSupply: SUPPLY,
+    reserve: Math.min(20, Math.floor(SUPPLY / 10)), royaltyBps: 500, payout: treasury,
+    terms: { passRoot: zeroHash, passStart: 0, badgeStart: 0, publicStart: 0, perAccount: 1, earlyPrice: 0n, publicPrice: 0n },
   };
   const { receipt } = await asNest("genesis", studio, house.main, [call(hub, qwaddleAbi, "createCollection", [config])]);
   const [e] = parseEventLogs({ abi: qwaddleAbi, logs: receipt.logs, eventName: "CollectionCreated" });
@@ -173,16 +184,16 @@ if (!state.genesis) {
 }
 const genesis = state.genesis!;
 if (!(await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "isSealed" }))) {
-  const g = (f: string, args: unknown[]) => call(genesis, collectionAbi, f, args);
-  if ((await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "palette" })) === "0x") {
+  const g = (f: string, args: unknown[]) => call(layers, layersAbi, f, [genesis, ...args]);
+  if ((await pub.readContract({ address: layers, abi: layersAbi, functionName: "paletteOf", args: [genesis] })) === "0x") {
     await asNest("palette and layers", studio, house.main, [g("setPalette", [`0x${art.palette.map((c) => c.slice(1)).join("")}`]), ...art.categories.map((c) => g("addCategory", [c.name]))]);
   }
   for (const [i, c] of art.categories.entries()) {
-    const have = (await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "category", args: [BigInt(i)] })).traits.length;
+    const have = (await pub.readContract({ address: layers, abi: layersAbi, functionName: "category", args: [genesis, BigInt(i)] })).traits.length;
     const todo = c.traits.slice(have);
     if (todo.length) await asNest(`art: ${c.name}`, studio, house.main, [g("addTraits", [BigInt(i), todo.map((t) => t.name), todo.map((t) => t.weight), todo.map((t) => `0x${t.rle}`)])]);
   }
-  await asNest("sealed", studio, house.main, [g("seal", [])]);
+  await asNest("sealed", studio, house.main, [call(genesis, collectionAbi, "seal")]);
 }
 
 // ----------------------------------------------------------------- heist
@@ -209,18 +220,23 @@ if (!state.heist) {
 
 // ----------------------------------------------------------------- doors
 
-const doors = process.env.GENESIS_DOORS; // "badge", "list", "public", comma separated
+const doors = process.env.GENESIS_DOORS?.split(",").map((x) => x.trim()).filter(Boolean);
 if (doors) {
+  const unknown = doors.filter((x) => !["badge", "list", "public"].includes(x));
+  if (unknown.length) throw new Error(`No such door: ${unknown.join(", ")}`);
   const tree = list.length ? StandardMerkleTree.of(list.map((a) => [a]), ["address"]) : null;
-  const old = await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "schedule" });
+  const [oldRoot, passWas, badgeWas, publicWas, perAccount, earlyPrice, publicPrice] = await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "terms" });
   const at = (d: string, was: number) => (doors.includes(d) ? was || 1 : 0);
-  const schedule = { passRoot: (tree?.root ?? old[0]) as Hex, passStart: at("list", old[1]), badgeStart: at("badge", old[2]), publicStart: at("public", old[3]) };
+  const terms = {
+    passRoot: (tree?.root ?? oldRoot) as Hex, passStart: at("list", passWas), badgeStart: at("badge", badgeWas), publicStart: at("public", publicWas),
+    perAccount, earlyPrice, publicPrice,
+  };
   if (tree) {
     const parts: Call[] = [call(genesis, collectionAbi, "clearList")];
     for (let i = 0; i < list.length; i += 600) parts.push(call(genesis, collectionAbi, "publishList", [concat(list.slice(i, i + 600))]));
     for (const p of parts) await asNest("the list", studio, house.main, [p]);
   }
-  await asNest(`doors open: ${doors}`, studio, house.main, [call(genesis, collectionAbi, "setSchedule", [schedule])]);
+  await asNest(`doors open: ${doors.join(", ") || "none"}`, studio, house.main, [call(genesis, collectionAbi, "setTerms", [terms])]);
 }
 console.log(`\nDone. Spent ${formatEther(spent)} OKB. Addresses: app/public/deployments/${net.id}.json`);
 

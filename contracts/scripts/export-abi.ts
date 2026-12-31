@@ -6,6 +6,9 @@ const names: [string, string][] = [
   ["nestFactory", "pq/NestFactory.sol/NestFactory"],
   ["qwaddle", "Qwaddle.sol/Qwaddle"],
   ["collection", "nft/Collection.sol/Collection"],
+  ["layers", "art/Layers.sol/Layers"],
+  ["gallery", "art/Gallery.sol/Gallery"],
+  ["remote", "art/Remote.sol/Remote"],
   ["market", "market/Market.sol/Market"],
   ["heist", "Heist.sol/Heist"],
 ];
