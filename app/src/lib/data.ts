@@ -1,8 +1,8 @@
 /** Everything the pages show, read straight from the contracts. No indexer, no backend. */
 import { collectionAbi, heistAbi, marketAbi, nestAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
 import { zeroAddress, zeroHash, type Address, type Hex } from "viem";
-import { layerOf, paletteOf, type Schema } from "./art";
 import { getDeployment, reader } from "./chain";
+import hidden from "./hidden.json";
 
 export interface Collection {
   address: Address;
@@ -15,13 +15,22 @@ export interface Collection {
   totalMinted: number;
   reserve: number;
   reserveMinted: number;
-  perAccount: number;
-  price: bigint;
+  link: string;
   royaltyBps: number;
   isSealed: boolean;
   revealed: number;
-  schedule: { passRoot: Hex; passStart: number; badgeStart: number; publicStart: number };
+  terms: Terms;
   isGenesis: boolean;
+}
+/** Who may mint, from when (seconds, 0 for never) and for how much. */
+export interface Terms {
+  passRoot: Hex;
+  passStart: number;
+  badgeStart: number;
+  publicStart: number;
+  perAccount: number;
+  earlyPrice: bigint;
+  publicPrice: bigint;
 }
 export interface Token {
   id: number;
@@ -29,6 +38,8 @@ export interface Token {
   moves: number;
   unbroken: boolean;
   seed: Hex | null;
+  /** Which copy of finished art it was dealt, from 1; 0 for pixel layers. */
+  slot: number;
 }
 export interface Listing {
   id: bigint;
@@ -51,22 +62,28 @@ export interface Activity {
   price: bigint;
 }
 
+/** Collections this site does not show: copies of others and anything harmful. They still exist on chain. */
+const HIDDEN = new Set<string>((hidden as string[]).map((a) => a.toLowerCase()));
+
+export const isZero = (a: string) => /^0x0+$/.test(a);
 export const same = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 // ----------------------------------------------------------- collections
 
+const SEEN = new Set<string>();
 export async function collection(address: Address): Promise<Collection | null> {
   const d = await getDeployment();
-  const c = { address, abi: collectionAbi } as const;
-  if (!(await reader.readContract({ address: d.qwaddle, abi: qwaddleAbi, functionName: "isCollection", args: [address] }))) return null;
-  const get = <const F extends string>(functionName: F) => reader.readContract({ ...c, functionName } as never) as Promise<any>;
-  const [name, symbol, description, creator, payout, maxSupply, totalMinted, reserve, reserveMinted, perAccount, price, royaltyBps, isSealed, revealed, s] =
-    await Promise.all(
-      ["name", "symbol", "description", "creator", "payout", "maxSupply", "totalMinted", "reserve", "reserveMinted", "perAccount", "price", "royaltyBps",
-        "isSealed", "revealed", "schedule"].map(get));
+  // Anyone can deploy something that looks like a collection; only the hub knows which are ours.
+  if (!SEEN.has(address.toLowerCase())) {
+    if (!(await reader.readContract({ address: d.qwaddle, abi: qwaddleAbi, functionName: "isCollection", args: [address] }))) return null;
+    SEEN.add(address.toLowerCase());
+  }
+  const get = <const F extends string>(functionName: F) => reader.readContract({ address, abi: collectionAbi, functionName } as never) as Promise<any>;
+  const [name, symbol, description, link, creator, payout, maxSupply, totalMinted, reserve, reserveMinted, royaltyBps, isSealed, revealed, t] = await Promise.all(
+    ["name", "symbol", "description", "link", "creator", "payout", "maxSupply", "totalMinted", "reserve", "reserveMinted", "royaltyBps", "isSealed", "revealed", "terms"].map(get));
   return {
-    address, name, symbol, description, creator, payout, maxSupply, totalMinted, reserve, reserveMinted, perAccount, price, royaltyBps, isSealed, revealed,
-    schedule: { passRoot: s[0], passStart: s[1], badgeStart: s[2], publicStart: s[3] },
+    address, name, symbol, description, link, creator, payout, maxSupply, totalMinted, reserve, reserveMinted, royaltyBps, isSealed, revealed,
+    terms: { passRoot: t[0], passStart: t[1], badgeStart: t[2], publicStart: t[3], perAccount: t[4], earlyPrice: t[5], publicPrice: t[6] },
     isGenesis: same(d.genesis, address),
   };
 }
@@ -74,34 +91,9 @@ export async function collection(address: Address): Promise<Collection | null> {
 export async function collections(limit = 60): Promise<Collection[]> {
   const d = await getDeployment();
   const list = await reader.readContract({ address: d.qwaddle, abi: qwaddleAbi, functionName: "collections", args: [0n, BigInt(limit)] });
-  const all = (await Promise.all(list.map(collection))).filter((c): c is Collection => !!c && c.isSealed);
+  for (const a of list) SEEN.add(a.toLowerCase());
+  const all = (await Promise.all(list.filter((a) => !HIDDEN.has(a.toLowerCase())).map(collection))).filter((c): c is Collection => !!c && c.isSealed);
   return all.sort((a, b) => Number(b.isGenesis) - Number(a.isGenesis));
-}
-
-const schemas = new Map<string, Promise<Schema>>();
-/** Palette and layers never change once a collection is sealed, so they are read once. */
-export function schema(address: Address): Promise<Schema> {
-  const key = address.toLowerCase();
-  if (!schemas.has(key)) {
-    const c = { address, abi: collectionAbi } as const;
-    const load = (async () => {
-      const [rgb, n] = await Promise.all([
-        reader.readContract({ ...c, functionName: "palette" }),
-        reader.readContract({ ...c, functionName: "categoryCount" }),
-      ]);
-      const categories = await Promise.all(
-        Array.from({ length: Number(n) }, async (_, i) => {
-          const cat = await reader.readContract({ ...c, functionName: "category", args: [BigInt(i)] });
-          const layers = await Promise.all(cat.traits.map((__, t) => reader.readContract({ ...c, functionName: "layer", args: [BigInt(i), BigInt(t)] })));
-          return { name: cat.name, totalWeight: cat.totalWeight, traits: cat.traits.map((t, k) => ({ name: t.name, weight: t.weight, layer: layerOf(layers[k]!) })) };
-        }),
-      );
-      return { palette: paletteOf(rgb), categories };
-    })();
-    load.catch(() => schemas.delete(key));
-    schemas.set(key, load);
-  }
-  return schemas.get(key)!;
 }
 
 const PAGE = 500;
@@ -111,7 +103,7 @@ export async function tokens(col: Pick<Collection, "address" | "totalMinted">, f
   for (let a = from; a <= to; a += PAGE) {
     pages.push(
       reader.readContract({ address: col.address, abi: collectionAbi, functionName: "tokens", args: [BigInt(a), BigInt(Math.min(to, a + PAGE - 1))] })
-        .then((rows) => rows.map((t, i) => ({ id: a + i, owner: t.owner, moves: t.moves, unbroken: t.unbroken, seed: t.seed === zeroHash ? null : t.seed }))),
+        .then((rows) => rows.map((t, i) => ({ id: a + i, owner: t.owner, moves: t.moves, unbroken: t.unbroken, seed: t.seed === zeroHash ? null : t.seed, slot: t.slot }))),
     );
   }
   return (await Promise.all(pages)).flat();
@@ -134,6 +126,19 @@ export async function listings(max = 400): Promise<Listing[]> {
     }),
   );
   return rows.filter((l): l is Listing => !!l);
+}
+
+/** The live listing of one token. The market keeps it by token, so an old listing is found too. */
+export async function listingFor(collection: Address, tokenId: number): Promise<Listing | null> {
+  const { market } = await getDeployment();
+  const m = { address: market, abi: marketAbi } as const;
+  const id = await reader.readContract({ ...m, functionName: "listingOf", args: [collection, BigInt(tokenId)] });
+  if (!id) return null;
+  const [live, [, price, seller, , time]] = await Promise.all([
+    reader.readContract({ ...m, functionName: "isLive", args: [id] }),
+    reader.readContract({ ...m, functionName: "listings", args: [id] }),
+  ]);
+  return live ? { id, collection, price, seller, tokenId, time } : null;
 }
 
 export async function activity(offset = 0, limit = 40): Promise<Activity[]> {
@@ -200,15 +205,16 @@ export async function nestInfo(address: Address, first: { main: Hex; recovery: H
   return { address, deployed, balance, nonce, recoveryNonce, main, recovery, pendingMain: pending === zeroHash ? null : pending, recoveryReadyAt: Number(ready) };
 }
 
-export type Holder = "nest" | "upgraded" | "ordinary";
+export type Holder = "nest" | "official" | "upgraded" | "ordinary";
 /** What kind of key can move what this address holds, right now. */
 export async function holderKind(who: Address): Promise<Holder> {
   const d = await getDeployment();
-  const [nest, upgraded] = await Promise.all([
+  const [nest, official, upgraded] = await Promise.all([
     reader.readContract({ address: d.nests, abi: nestFactoryAbi, functionName: "isNest", args: [who] }),
+    reader.readContract({ address: d.qwaddle, abi: qwaddleAbi, functionName: "isOfficialAccount", args: [who] }),
     reader.readContract({ address: d.qwaddle, abi: qwaddleAbi, functionName: "hasUpgradedWallet", args: [who] }),
   ]);
-  return nest ? "nest" : upgraded ? "upgraded" : "ordinary";
+  return nest ? "nest" : official ? "official" : upgraded ? "upgraded" : "ordinary";
 }
 export async function hasBadge(who: Address) {
   const { qwaddle } = await getDeployment();

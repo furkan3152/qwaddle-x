@@ -23,7 +23,7 @@ const RPC = process.env.RPC_URL ?? { 196: "https://rpc.xlayer.tech", 1952: "http
 const ORIGIN = process.env.ALLOW_ORIGIN ?? "*";
 const DAILY = parseEther(process.env.DAILY_OKB ?? "0.02");
 const MAX_GAS = 1_500_000n;
-const MAX_PAID_GAS = 60_000_000n;
+const MAX_PAID_GAS = 16_000_000n;
 const d = JSON.parse(readFileSync(new URL(`../app/public/deployments/${CHAIN_ID}.json`, import.meta.url), "utf8")) as Record<string, Address>;
 
 const chain = defineChain({ id: CHAIN_ID, name: "X Layer", nativeCurrency: { name: "OKB", symbol: "OKB", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
@@ -78,7 +78,8 @@ const send = (to: Address, data: Hex, kind: Kind, repays = 0n, fair: () => void 
     if (estimate > MAX_PAID_GAS) throw new Error("Too large for one transaction.");
   }
   // A mint may also have to draw earlier tokens once its block arrives.
-  const gas = (estimate * 12n) / 10n + (kind === "mint" || kind === "paid" ? 200_000n : 0n) + (kind === "reveal" ? 400_000n : 0n);
+  const roomy = (estimate * 12n) / 10n + (kind === "mint" || kind === "paid" ? 200_000n : 0n) + (kind === "reveal" ? 400_000n : 0n);
+  const gas = roomy > 16_700_000n ? 16_700_000n : roomy; // the most one transaction may use on newer Ethereum rules
   const cost = gas * price;
   if (kind !== "paid") {
     if (gas > MAX_GAS) throw new Error("Too large for a free ride.");

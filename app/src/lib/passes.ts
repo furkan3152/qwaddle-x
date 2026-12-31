@@ -5,7 +5,6 @@
  *   thing: name the Nest that may use that place.
  * - A wallet on the list, or one holding X Layer's PQSBT, signs a message naming the Nest.
  */
-import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
 import { passMessage } from "@qwaddle/nest";
 import { collectionAbi } from "@qwaddle/nest/abi";
 import { bytesToHex, createWalletClient, custom, hexToBytes, type Address, type Hex } from "viem";
@@ -16,12 +15,6 @@ import type { Collection } from "./data";
 import { NO_PASS, type Pass } from "./nest";
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-export function inviteFromKey(key: Hex): string {
-  let n = BigInt(key);
-  let s = "";
-  while (n) { s = B58[Number(n % 58n)] + s; n /= 58n; }
-  return `Q${s}`;
-}
 export function keyFromInvite(code: string): Hex | null {
   const body = code.trim().replace(/^.*[?&]invite=/, "").replace(/^Q/, "");
   let n = 0n;
@@ -45,8 +38,9 @@ async function proofFor(col: Collection, holder: Address): Promise<Hex[] | null>
   const list = await listOf(col.address);
   const at = list.findIndex((a) => a.toLowerCase() === holder.toLowerCase());
   if (at < 0) return null;
+  const { StandardMerkleTree } = await import("@openzeppelin/merkle-tree"); // large, and only list holders need it
   const tree = StandardMerkleTree.of(list.map((a) => [a]), ["address"]);
-  if (tree.root.toLowerCase() !== col.schedule.passRoot.toLowerCase()) return null;
+  if (tree.root.toLowerCase() !== col.terms.passRoot.toLowerCase()) return null;
   return tree.getProof(at) as Hex[];
 }
 const used = (col: Address, holder: Address) => reader.readContract({ address: col, abi: collectionAbi, functionName: "passUsed", args: [holder] });
@@ -71,11 +65,10 @@ export async function passFromWallet(col: Collection, nest: Address, wallet: Wal
 }
 
 export type Door = "public" | "early" | "soon" | "closed";
-export function door(col: Collection, now = Date.now() / 1000): Door {
-  const { passStart, badgeStart, publicStart } = col.schedule;
-  const open = (t: number) => t !== 0 && now >= t;
-  if (open(publicStart)) return "public";
-  if (open(passStart) || open(badgeStart)) return "early";
+export const isOpen = (start: number, now = Date.now() / 1000) => start !== 0 && now >= start;
+export function door(col: Collection): Door {
+  const { passStart, badgeStart, publicStart } = col.terms;
+  if (isOpen(publicStart)) return "public";
+  if (isOpen(passStart) || isOpen(badgeStart)) return "early";
   return passStart || badgeStart || publicStart ? "soon" : "closed";
 }
-export { NO_PASS };

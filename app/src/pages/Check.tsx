@@ -6,9 +6,11 @@ import { Input } from "../components/Form";
 import { Icon } from "../components/Icon";
 import { HolderMark, int, useLoad } from "../components/kit";
 import { Callout, Kicker, SectionHead, Skeleton } from "../components/parts";
+import { ShareOnX } from "../components/Share";
 import { explain, reader } from "../lib/chain";
-import { CHAIN_NAME, explorerAddress } from "../lib/config";
+import { CHAIN_NAME, explorerAddress, explorerTx } from "../lib/config";
 import { hasBadge, holderKind } from "../lib/data";
+import { revealed } from "../lib/revealed";
 import { go } from "../router";
 import { useApp } from "../state";
 
@@ -22,14 +24,30 @@ export function CheckPage({ address }: { address?: Address }) {
   );
 }
 
+/** The key itself, and the transaction that gave it away. */
+function Shown({ address }: { address: Address }) {
+  const { data, error } = useLoad(() => revealed(address), [address]);
+  if (error || data === null) return null;
+  if (!data) return <div className="x-shown"><p className="small muted">Looking for the transaction that showed it…</p><Skeleton h={44} /></div>;
+  const link = explorerTx(data.hash);
+  return (
+    <div className="x-shown">
+      <p>On {new Date(data.time * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}, {link ? <a className="link" href={link} target="_blank" rel="noreferrer noopener">this transaction</a> : "one transaction"} told the world this wallet's public key:</p>
+      <code className="mono x-keyid">{data.publicKey}</code>
+      <div><ShareOnX text="I looked up which public key my wallet has already shown the world. Check yours:" path="/check" /></div>
+    </div>
+  );
+}
+
 function WalletCheck({ address }: { address?: Address }) {
-  const { connectWallet, setDialog } = useApp();
+  const { connectWallet } = useApp();
   const [text, setText] = useState<string>(address ?? "");
   useEffect(() => setText(address ?? ""), [address]);
   const { data, error } = useLoad(async () => {
     if (!address) return null;
-    const [sent, kind, badge] = await Promise.all([reader.getTransactionCount({ address }), holderKind(address), hasBadge(address)]);
-    return { sent, kind, badge };
+    const [sent, kind, badge, code] = await Promise.all([reader.getTransactionCount({ address }), holderKind(address), hasBadge(address), reader.getCode({ address })]);
+    // 0xef0100: an ordinary wallet that delegates to code. Its old key still counts.
+    return { sent, kind, badge, contract: kind === "ordinary" && !!code && !code.startsWith("0xef0100") };
   }, [address]);
   return (
     <section aria-labelledby="wallet">
@@ -42,16 +60,24 @@ function WalletCheck({ address }: { address?: Address }) {
       </form>
       {address && (error ? <Callout tone="danger" icon="alert">{error}</Callout> : !data ? <Skeleton h={120} /> : (
         <div className={`panel x-verdict ${data.kind === "ordinary" ? "" : "ok"}`} role="status">
-          <h2 className="h-md">{data.kind === "ordinary" ? (data.sent ? "Yes, one day" : "Not from what is public today") : "No ordinary key opens it"}</h2>
-          <p>
-            {data.kind === "nest" ? "It is a Nest. Only an ML-DSA-65 signature moves anything, and X Layer checks it."
-              : data.kind === "upgraded" ? "Its owner switched the old key off in X Layer's own registry. Qwaddle treats it as quantum-safe."
-              : data.sent ? <>It has sent {int(data.sent)} transactions here, and each one shows its public key. A large enough quantum computer could work out the private key from that. Nobody has such a machine today, and nobody knows when that changes.</>
-              : "It has sent nothing on X Layer, so its public key has not been shown here. The first transaction shows it. It may also be known from another chain."}
-          </p>
-          <HolderMark kind={data.kind} />
-          {data.badge && <p className="small"><Icon name="star" size="sm" /> It holds X Layer's PQSBT, which opens early mints here.</p>}
-          {data.kind === "ordinary" && <div><Button variant="primary" icon="shield" onClick={() => setDialog("open-nest")}>Open a Nest</Button></div>}
+          {data.contract ? (
+            <><h2 className="h-md">This is a contract</h2><p>No single key opens it. What moves things out of it is in its own code, which this page cannot judge.</p></>
+          ) : (
+            <>
+              <h2 className="h-md">{data.kind === "ordinary" ? (data.sent ? "Yes, one day" : "Not from what X Layer shows today") : "No ordinary key opens it"}</h2>
+              <p>
+                {data.kind === "nest" ? "It is a Nest. Its public key is out too, and that is fine: ML-DSA-65 is built so that a quantum computer gains nothing from it."
+                  : data.kind === "official" ? "It is one of X Layer's official post-quantum accounts. Only ML-DSA-65 keys own it. You can deliver NFTs from Qwaddle straight to it."
+                  : data.kind === "upgraded" ? "Its owner switched the old key off in X Layer's own registry. Qwaddle treats it as quantum-safe."
+                  : data.sent ? "Every wallet shows its public key with the first transaction it sends. Today that is harmless. A large enough quantum computer could turn it into the private key. Nobody has one yet, and nobody knows when that changes."
+                  : "It has sent nothing on X Layer, so its public key has not been shown here. It may be known from another chain, and the first transaction shows it."}
+              </p>
+              {data.kind === "ordinary" && data.sent > 0 && <Shown address={address} />}
+              <HolderMark kind={data.kind} />
+              {data.badge && <p className="small"><Icon name="star" size="sm" /> It holds X Layer's PQSBT, which opens early mints here.</p>}
+              {data.kind === "ordinary" && <div><Button variant="primary" icon="shield" onClick={() => go("/")}>Keep NFTs in a Nest instead</Button></div>}
+            </>
+          )}
         </div>
       ))}
     </section>
@@ -112,6 +138,7 @@ function PrecompileCheck() {
 
 const SAFE: [string, string][] = [
   ["Moving, listing, sending an NFT in a Nest", "ML-DSA-65, checked by X Layer"],
+  ["An official X Layer post-quantum account", "ML-DSA-65, through X Layer's own account contracts"],
   ["Minting", "Same signature, checked in the same transaction"],
   ["OKB a Nest earns from sales", "ML-DSA-65"],
   ["Replacing a lost key", "SLH-DSA-SHA2-128s, plus two days"],
@@ -120,6 +147,7 @@ const SAFE: [string, string][] = [
 const NOT: [string, string][] = [
   ["The wallet that pays gas", "Ordinary. It can only pay or refuse, never change what you signed"],
   ["OKB before it enters a Nest, or after it leaves", "Whatever the other account uses"],
+  ["Passkeys", "They belong to this web address, and your phone maker may copy them between your devices"],
   ["Mint passes and invite codes", "Ordinary. The worst a thief gets is that one place in line"],
   ["X Layer itself: its sequencer and bridge", "Run by X Layer, outside our control"],
   ["This website", "Served over ordinary HTTPS. The contracts do not depend on it"],

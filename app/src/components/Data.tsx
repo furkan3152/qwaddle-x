@@ -226,7 +226,7 @@ export function Seg<T extends string>({
  */
 export function Table({ children, lined, compact, caption, className }: { children: ReactNode; lined?: boolean; compact?: boolean; caption?: string; className?: string }) {
   return (
-    <div className="tbl-wrap">
+    <div className="tbl-wrap" tabIndex={0} role="region" aria-label={caption}>
       <table className={["tbl", lined ? "lined" : "", compact ? "compact" : "", className ?? ""].filter(Boolean).join(" ")}>
         {caption && <caption className="sr-only">{caption}</caption>}
         {children}

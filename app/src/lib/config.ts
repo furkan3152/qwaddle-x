@@ -33,6 +33,9 @@ export interface Deployment {
   qwaddle: Address;
   nests: Address;
   market: Address;
+  layers: Address;
+  gallery: Address;
+  remote: Address;
   genesis?: Address;
   heist?: Address;
   /** The published private key of the wallet that opened the heist's Nest. */

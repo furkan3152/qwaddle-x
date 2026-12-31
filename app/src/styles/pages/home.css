@@ -101,24 +101,6 @@
 .hm-mint-btns .stepper { height: 48px; }
 .hm-mintbox .hint { color: var(--text-2); }
 
-/* mint success: covers the mint box for a few seconds */
-.hm-party {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--s-4);
-  padding: 18px;
-  background: var(--night-2);
-  animation: hm-party-in 240ms var(--ease-step-4) both;
-}
-.hm-party .celebrate { flex: none; width: 96px; height: 96px; }
-.hm-party-txt { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.hm-party-txt b { font-family: var(--font-brand); font-size: var(--fs-20); font-weight: 700; color: var(--aurora); }
-.hm-party-txt > span { color: var(--text-2); font-size: var(--fs-14); }
-.hm-party-txt .row { margin-top: 6px; }
-@keyframes hm-party-in { from { opacity: 0; clip-path: inset(0 0 100% 0); } to { opacity: 1; clip-path: inset(0); } }
 
 /* ---------------------------------------------------------------- minting now */
 .hm-dcard {
@@ -204,8 +186,6 @@ a.hm-dcard:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px;
   .hm-mint-stats { gap: 18px; }
   .hm-mint-btns { flex-wrap: wrap; }
   .hm-mint-btns .stepper { height: 48px; }
-  .hm-party { flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: 14px; }
-  .hm-party .celebrate { width: 80px; height: 80px; }
 
   .home .section-head { flex-direction: column; align-items: flex-start; }
 
@@ -223,6 +203,5 @@ a.hm-dcard:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px;
  * Qelvin stays peeking out of the hole (first frame), no splash, no bubble blink.
  */
 @media (prefers-reduced-motion: reduce) {
-   .hm-party { animation: none; }
   a.hm-dcard:hover, a.hm-dcard:focus-visible { transform: none; }
 }

@@ -34,7 +34,7 @@ export interface Transaction {
 }
 
 /** Signs a batch in this browser and wraps it in the transaction anyone may send. */
-export async function prepare(saved: SavedNest, publicKey: Hex, calls: Call[], value = 0n): Promise<{ tx: Transaction; signedIn: number }> {
+export async function prepare(saved: SavedNest, publicKey: Hex, calls: Call[]): Promise<{ tx: Transaction; signedIn: number }> {
   const [{ nests }, info, block] = await Promise.all([
     getDeployment(),
     nestInfo(saved.nest, { main: saved.firstMain, recovery: saved.firstRecovery }),
@@ -42,28 +42,48 @@ export async function prepare(saved: SavedNest, publicKey: Hex, calls: Call[], v
   ]);
   const deadline = block.timestamp + 600n;
   const { sig, ms } = await sign(executeDigest(CHAIN_ID, saved.nest, calls, info.nonce, deadline));
-  const tx = info.deployed
-    ? { to: saved.nest, value, data: encodeFunctionData({ abi: nestAbi, functionName: "execute", args: [calls, deadline, publicKey, sig] }) }
-    : {
-        to: nests, value,
-        data: encodeFunctionData({
-          abi: nestFactoryAbi, functionName: "createAndExecute",
-          args: [saved.firstMain, saved.firstRecovery, calls, deadline, publicKey, sig],
-        }),
-      };
-  return { tx, signedIn: ms };
+  const data = info.deployed
+    ? encodeFunctionData({ abi: nestAbi, functionName: "execute", args: [calls, deadline, publicKey, sig] })
+    : encodeFunctionData({ abi: nestFactoryAbi, functionName: "createAndExecute", args: [saved.firstMain, saved.firstRecovery, calls, deadline, publicKey, sig] });
+  return { tx: { to: info.deployed ? saved.nest : nests, value: 0n, data }, signedIn: ms };
 }
 
-/** Our server pays the gas for some actions. Returns null when it will not, and why. */
+// ------------------------------------------------------- our gas server
+
+let payer: Promise<Address | null> | null = null;
+/** The address our server pays gas from; null when it is not answering. */
+export function gasPayer(): Promise<Address | null> {
+  if (!SERVER) return Promise.resolve(null);
+  payer ??= fetch(`${SERVER}/health`).then((r) => r.json()).then((h) => h.payer as Address, () => { payer = null; return null; });
+  return payer;
+}
+
+/** Hands a transaction to our server. Resolves to { refused } with the reason when it will not send it. */
 export async function sponsor(tx: Transaction): Promise<{ hash: Hex } | { refused: string }> {
-  if (!SERVER || tx.value !== 0n) return { refused: "" };
+  if (!SERVER) return { refused: "" };
   try {
     const r = await fetch(`${SERVER}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ to: tx.to, data: tx.data }) });
     const j = await r.json();
     return r.ok ? { hash: j.hash } : { refused: String(j.error ?? "") };
   } catch {
-    return { refused: "" };
+    return { refused: "Our free gas is not answering right now." };
   }
+}
+
+/** What our server wants back for carrying a batch of this size, with room for the gas price to move. */
+export async function repayment(gas: bigint): Promise<bigint> {
+  return (((gas + 40_000n) * 5n) / 4n) * (await reader.getGasPrice());
+}
+
+/**
+ * The Nest pays its own way: a last call in the batch gives the server back what the gas costs, so
+ * nobody needs an ordinary wallet. The first signature is only used to measure the gas.
+ */
+export async function prepareSelfPaid(saved: SavedNest, publicKey: Hex, calls: Call[], to: Address) {
+  const trial = await prepare(saved, publicKey, calls);
+  const gas = await reader.estimateGas({ account: to, ...trial.tx });
+  const fee = await repayment(gas);
+  return { ...(await prepare(saved, publicKey, [...calls, { to, value: fee, data: "0x" }])), fee };
 }
 
 export async function sendFrom(wallet: Wallet, tx: Transaction): Promise<Hex> {
@@ -71,7 +91,7 @@ export async function sendFrom(wallet: Wallet, tx: Transaction): Promise<Hex> {
   // Asked first: a refusal should be a sentence here, not a red warning inside the wallet.
   const gas = await reader.estimateGas({ account: wallet.address, ...tx });
   // The flat part: a mint may also have to draw earlier tokens whose block arrives meanwhile.
-  return client.sendTransaction({ ...tx, gas: (gas * 12n) / 10n + 150_000n });
+  return client.sendTransaction({ ...tx, gas: (gas * 12n) / 10n + 200_000n });
 }
 
 export { waitFor };

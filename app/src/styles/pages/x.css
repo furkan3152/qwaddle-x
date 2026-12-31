@@ -60,9 +60,16 @@
 .x-invite { display: flex; align-items: stretch; gap: var(--s-3); }
 .x-invite .btn { height: auto; min-height: 44px; }
 .x-invite > :first-child { flex: 1; min-width: 0; }
-.x-col-mint:has(.x-won) { min-height: 190px; }
 .x-drawn { position: absolute; inset: 0; }
 .x-drawn ~ .x-drawn { transform: translate(8px, 8px); }
+
+.x-won { display: flex; align-items: center; gap: var(--s-4); }
+.x-won .celebrate { flex: none; width: 96px; height: 96px; }
+.x-won-txt { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: var(--fs-13); color: var(--text-2); }
+.x-won-txt b { font-family: var(--font-brand); font-size: var(--fs-20); color: var(--aurora); }
+.x-won-txt .row { margin-top: 4px; }
+.x-linkbtn { padding: 4px 0; border: 0; background: none; color: var(--ice); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--ice-edge); text-underline-offset: 3px; }
+.x-linkbtn:hover { color: var(--ice-3); }
 
 /* ---------------------------------------------------------------- opening a Nest */
 .x-code { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: var(--s-2); padding: var(--s-4); background: var(--night-1); font-size: var(--fs-16); text-align: center; }
@@ -94,8 +101,30 @@
 .x-price { font-family: var(--font-display); font-size: var(--fs-36); font-weight: 700; line-height: 1; }
 .x-price small { font-size: var(--fs-16); color: var(--text-2); }
 
+/* pixel art stays crisp; photographs and drawings are smoothed */
+.art.smooth { image-rendering: auto; object-fit: cover; }
+.x-lost { display: grid; place-items: center; color: var(--text-3); background: var(--night-3); }
+.x-deliver { width: 100%; }
+/* the signature an NFT was born with: 96 squares, each one byte of it */
+.x-birth { --fr: var(--aurora-edge); display: grid; gap: var(--s-3); padding: var(--s-5); }
+.x-birth h2 { display: flex; align-items: center; gap: var(--s-2); }
+.x-birth h2 .i { color: var(--aurora); }
+.x-sig { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; padding: 2px; background: var(--night-1); }
+.x-sig button { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; background: color-mix(in srgb, var(--aurora) calc(var(--v) * 75% + 12%), var(--night-1)); }
+.x-sig button:hover:not(:disabled) { outline: 2px solid var(--text); outline-offset: 0; }
+.x-sig button.on { background: var(--danger-btn); outline: 2px solid var(--danger); }
+.x-birth-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-height: 44px; }
+.x-stamp.no { color: var(--danger); }
+
+/* ---------------------------------------------------------------- the creator's own panel */
+.x-manage { margin-bottom: var(--s-8); padding: var(--s-4) var(--s-5); --fr: var(--gold-edge); }
+.x-manage summary { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; cursor: pointer; font-weight: 600; }
+.x-manage[open] summary { margin-bottom: var(--s-5); }
+.x-manage-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-10); align-items: start; }
+
 /* ---------------------------------------------------------------- my Nest */
 .x-nest > .callout { margin-bottom: var(--s-5); }
+.x-nest-head > :first-child { flex: none; }
 .x-nest-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s-4) var(--s-8); align-items: center; padding: var(--s-6); }
 .x-nest-stats { display: flex; gap: var(--s-8); }
 .x-nest-acts { grid-column: 2 / -1; }
@@ -151,12 +180,37 @@
 .x-list-card dt { font-weight: 600; }
 .x-list-card dd { margin: 0; font-size: var(--fs-13); color: var(--text-2); }
 
+/* what a wallet has already shown */
+.x-shown { display: grid; gap: var(--s-3); width: 100%; padding: var(--s-4); background: var(--night-1); }
+.x-shown code { color: var(--qelvin-hi); font-size: var(--fs-13); }
+
 /* ---------------------------------------------------------------- create */
 .x-create-head { margin-bottom: var(--s-6); }
 .x-create-head p { max-width: 64ch; }
 .x-create-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s-6); align-items: start; }
 .x-create-side { position: sticky; top: calc(var(--header-h) + var(--s-6)); }
 .x-form { display: flex; flex-direction: column; gap: var(--s-4); padding: var(--s-5); }
+.x-ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-5); }
+.x-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.x-fields:disabled { opacity: 0.6; }
+.x-label { font-size: var(--fs-13); font-weight: 600; }
+.x-fixed { padding: 10px 0; font-size: var(--fs-20); font-weight: 700; }
+.x-drop { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: var(--s-8) var(--s-5); border: 2px dashed var(--frame-2); background: var(--night-1); text-align: center; }
+.x-drop.over { border-color: var(--qelvin); background: var(--qelvin-wash); }
+.x-drop > .i { width: 28px; height: 28px; color: var(--ice); }
+.x-drop .btn { margin-top: var(--s-2); }
+.x-pieces { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--s-3); max-height: 560px; overflow: auto; list-style: none; }
+.x-pieces button { display: grid; gap: 4px; width: 100%; padding: 0 0 6px; border: 2px solid var(--frame-1); background: var(--night-1); text-align: left; font-size: var(--fs-12); }
+.x-pieces button:hover, .x-pieces button:focus-visible { border-color: var(--frame-3); }
+.x-pieces img { width: 100%; height: auto; aspect-ratio: 1; background: var(--night-3); }
+.x-pieces span, .x-pieces small { padding: 0 6px; }
+.x-pieces small { color: var(--text-3); }
+.x-edit-art { width: auto; max-width: 100%; height: 220px; margin: 0 auto; object-fit: contain; }
+.x-trait-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s-2); align-items: center; }
+.x-look { display: flex; align-items: center; gap: var(--s-4); margin: 0; }
+.x-look img { width: 120px; height: 120px; }
+.x-topup { display: grid; gap: var(--s-2); justify-items: start; padding: var(--s-4); background: var(--night-1); overflow-wrap: anywhere; }
+.x-hole { aspect-ratio: 1; background: var(--night-3); }
 .x-form > .btn:not(.block) { align-self: flex-start; }
 .x-form .section-head { margin: 0; align-items: center; }
 .x-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
@@ -167,14 +221,14 @@
 .x-traits img { height: auto; aspect-ratio: 1; background: var(--night-3); }
 .x-traits input { width: 100%; padding: 4px 6px; border: 2px solid var(--frame-1); background: var(--night-1); font-size: var(--fs-12); }
 .x-traits input:focus-visible { border-color: var(--frame-3); }
-.x-traits label { display: flex; align-items: center; gap: 6px; }
+.x-traits label { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 6px; }
 .x-traits button { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 28px; height: 28px; border: 0; background: var(--night-2); }
 .x-samples { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-2); }
 .x-samples .art { height: auto; aspect-ratio: 1; background: var(--night-3); }
 .x-todo { display: grid; gap: 4px; padding-left: 18px; font-size: var(--fs-13); color: var(--text-2); }
 
 @media (max-width: 1099px) {
-  .x-top, .x-heist-top, .x-create-grid { grid-template-columns: minmax(0, 1fr); }
+  .x-top, .x-heist-top, .x-create-grid, .x-manage-grid { grid-template-columns: minmax(0, 1fr); }
   .x-side { grid-template: none / 1fr 1fr; }
   .x-heist-top { gap: var(--s-8); }
   .x-heist-art { max-width: 420px; }
@@ -185,11 +239,14 @@
   .x-nest-stats, .x-nest-acts { grid-column: 1 / -1; }
 }
 @media (max-width: 639px) {
-  .x-side, .x-keys, .x-methods { grid-template-columns: minmax(0, 1fr); }
+  .x-side, .x-keys, .x-methods, .x-ways { grid-template-columns: minmax(0, 1fr); }
   .x-col-head, .x-col-head:not(:has(.x-col-mint)) { grid-template-columns: 88px minmax(0, 1fr); gap: var(--s-4); }
   .x-col-info { display: contents; }
   .x-col-info > :nth-child(n + 2) { grid-column: 1 / -1; }
   .x-col-info > :first-child { align-self: center; }
+  .x-sig { grid-template-columns: repeat(16, 1fr); }
+  .act-table .tbl td, .act-table .tbl th { padding-inline: 8px; }
+  .act-table .tbl td { white-space: normal; }
   .x-stats { gap: var(--s-3) var(--s-5); padding: var(--s-4); }
   .x-stats, .x-col-info .x-stats { justify-content: space-between; }
   .x-nest-head { padding: var(--s-4); gap: var(--s-4); }

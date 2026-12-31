@@ -42,7 +42,7 @@ export function RecoveryCode({ code }: { code: string }) {
 }
 
 export function OpenNestDialog() {
-  const { dialog, setDialog, saved, unlock, adopt, unlocked, tell } = useApp();
+  const { dialog, setDialog, saved, unlock, adopt, unlocked } = useApp();
   const open = dialog === "open-nest";
   const [step, setStep] = useState<Step>("start");
   const [code, setCode] = useState("");
@@ -91,7 +91,6 @@ export function OpenNestDialog() {
     const nest = await nestAddress(k.id, recoveryId);
     adopt({ nest, firstMain: k.id, firstRecovery: recoveryId, main: k.id, how: "passkey", ...how }, k.publicKey);
     close();
-    tell("ok", "Your Nest is ready", "Only this key can move what goes into it.");
   };
 
   const withPasskey = () => attempt(async () => {
@@ -132,19 +131,19 @@ export function OpenNestDialog() {
             <Field label="Password">{(id) => <Input id={id} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} data-autofocus />}</Field>
           )}
           {problem}
-          <Button type="submit" variant="primary" block loading={busy} icon="unlock">{saved.how === "passkey" ? "Unlock with your passkey" : "Unlock"}</Button>
+          <Button type="submit" variant="primary" block loading={busy} icon="unlock" data-autofocus={saved.how === "passkey" || undefined}>{saved.how === "passkey" ? "Unlock with your passkey" : "Unlock"}</Button>
         </form>
       </Modal>
     );
   }
 
   return (
-    <Modal open={open} onClose={close} title={step === "start" ? "Open a Nest" : step === "code" ? "Your recovery code" : "Choose a password"} dismissible={!busy}>
+    <Modal open={open} onClose={close} title={step === "start" ? "Open your Nest" : step === "code" ? "1 of 2: your recovery code" : "2 of 2: your password"} dismissible={!busy}>
       {step === "start" && (
         <div className="stack loose">
           <div className="row loose">
             <Qelvin pose="wave" size={80} />
-            <p>A Nest is an account on X Layer with no ordinary key at all. It obeys an ML-DSA-65 key made on this device, and X Layer itself checks every signature.</p>
+            <p>A Nest is an account on X Layer with no ordinary key at all. Its key is ML-DSA-65, a public standard built to resist quantum computers. It is made on this device, and X Layer checks every signature.</p>
           </div>
           <ul className="x-list">
             <li><Icon name="check" /> No seed phrase and no wallet needed to start</li>
@@ -152,7 +151,7 @@ export function OpenNestDialog() {
             <li><Icon name="check" /> We never see either key and cannot open your Nest</li>
           </ul>
           {problem}
-          <Button variant="primary" block onClick={begin} icon="shield">Make my Nest</Button>
+          <Button variant="primary" block onClick={begin} icon="shield" data-autofocus>Make my Nest</Button>
           {passkey && <Button variant="ghost" block onClick={() => void again()} loading={busy} icon="key">I already have one on another device</Button>}
         </div>
       )}
@@ -161,9 +160,10 @@ export function OpenNestDialog() {
           <p>If you ever lose this device, this code can give your Nest a new key after a two-day wait. We cannot show it again.</p>
           <RecoveryCode code={code} />
           <Checkbox checked={kept} onChange={setKept}>I saved it somewhere safe, not only on this device</Checkbox>
+          {passkey && <p className="hint">Your device will ask for your fingerprint, face or PIN.</p>}
           {problem}
           <Button variant="primary" block disabled={!kept} loading={busy} icon={passkey ? "key" : "arrow"} onClick={() => (passkey ? void withPasskey() : setStep("password"))}>
-            {passkey ? "Create the key with my fingerprint or PIN" : "Next"}
+            {passkey ? "Make my key" : "Next"}
           </Button>
           {passkey && <Button variant="ghost" size="sm" disabled={!kept || busy} onClick={() => setStep("password")}>Use a password instead</Button>}
         </div>

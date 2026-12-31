@@ -1,17 +1,19 @@
 import { executeDigest, mainKeyFrom, signMain } from "@qwaddle/nest";
 import { heistAbi, nestAbi } from "@qwaddle/nest/abi";
-import { BaseError, encodeFunctionData, toBytes, toHex, type Address, type Hex } from "viem";
+import { BaseError, encodeFunctionData, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Icon, type IconName } from "../components/Icon";
-import { Addr, ago, int, itemLink, LoadError, okb, TokenImg, useLoad } from "../components/kit";
+import { Addr, ago, int, itemLink, LoadError, okb, short, TokenImg, useLoad } from "../components/kit";
 import { Callout, CopyAddress, EmptyState, Kicker, SectionHead, Skeleton, Stat, Ticker } from "../components/parts";
 import { Table, Td, Th } from "../components/Data";
 import { explain, reader, waitFor } from "../lib/chain";
 import { CHAIN_ID, explorerTx } from "../lib/config";
-import { heist, nestInfo, tokens } from "../lib/data";
-import { sendCall, sponsor, type Transaction } from "../lib/nest";
+import { askXLayer } from "../lib/birth";
+import { heist, nestInfo, same, tokens } from "../lib/data";
+import { gasPayer, sendCall, sponsor, type Transaction } from "../lib/nest";
+import { ShareOnX } from "../components/Share";
 import { useApp } from "../state";
 
 const METHODS: { icon: IconName; title: string; text: string }[] = [
@@ -22,16 +24,25 @@ const METHODS: { icon: IconName; title: string; text: string }[] = [
 const HOW = ["Leaked wallet key", "Own quantum key", "Reused signature", "Something else"];
 const REASON: Record<string, string> = { "0x5cd5d233": "Bad signature", "0x00000000": "It worked" };
 
+interface Answer {
+  method: number;
+  /** What the Nest said, and what X Layer's verifier said about the signature alone. */
+  stolen: boolean;
+  valid: boolean | null;
+  tx: Transaction;
+  hash?: Hex;
+}
+
 export function HeistPage() {
   const { deployment, pay, tell, refresh } = useApp();
   const { data, error, retry } = useLoad(async () => {
     const h = await heist();
     if (!h) return { h: null };
     const [token] = await tokens({ address: h.collection, totalMinted: h.tokenId }, h.tokenId, h.tokenId);
-    return { h, token };
+    return { h, token, ours: await gasPayer() };
   }, [], 12_000);
   const [trying, setTrying] = useState<number | null>(null);
-  const [answer, setAnswer] = useState<{ method: number; reason: string; tx: Transaction; hash?: Hex } | null>(null);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const h = data?.h;
   const verdict = useRef<HTMLDivElement>(null);
   useEffect(() => { if (answer) verdict.current?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }, [answer]);
@@ -54,19 +65,23 @@ export function HeistPage() {
         const key = mainKeyFrom(crypto.getRandomValues(new Uint8Array(32)));
         pk = key.publicKey;
         sig = signMain(key, digest);
-      } else sig = deployment.heistOldSignature ?? toHex(toBytes(digest));
+      } else {
+        if (!deployment.heistOldSignature) throw new Error("There is no old signature to copy yet");
+        sig = deployment.heistOldSignature;
+      }
       const tx = { to: deployment.heist!, value: 0n, data: encodeFunctionData({ abi: heistAbi, functionName: "attempt", args: [method, calls, deadline, pk, sig] }) };
-      // X Layer's own answer, asked directly.
-      let reason = "It worked";
+      // An ordinary signature is no ML-DSA signature at all, so X Layer's verifier has nothing to say about it.
+      const valid = method === 0 ? null : await askXLayer(pk, sig, digest);
+      let stolen = true;
       try {
         await reader.simulateContract({ address: h.nest, abi: nestAbi, functionName: "execute", args: [calls, deadline, pk, sig] });
       } catch (e) {
         const name = e instanceof BaseError ? ((e.walk((x) => !!(x as { data?: { errorName?: string } }).data?.errorName) as { data?: { errorName?: string } } | null)?.data?.errorName) : null;
         if (!name) throw e;
-        reason = name;
+        stolen = false;
       }
       const free = await sponsor(tx);
-      setAnswer({ method, reason, tx, hash: "hash" in free ? free.hash : undefined });
+      setAnswer({ method, stolen, valid, tx, hash: "hash" in free ? free.hash : undefined });
       if ("hash" in free) await waitFor(free.hash).then(refresh);
     } catch (e) {
       tell("err", "The attempt did not reach X Layer", explain(e));
@@ -113,18 +128,21 @@ export function HeistPage() {
         </div>
         <div aria-live="polite" ref={verdict}>
           {answer && (
-            <div className={`panel x-answer ${answer.reason === "It worked" ? "" : "refused"}`}>
-              <div className="x-stamp">{answer.reason === "It worked" ? "It worked" : "Refused"}</div>
+            <div className={`panel x-answer ${answer.stolen ? "" : "refused"}`}>
+              <div className="x-stamp">{answer.stolen ? "It worked" : "Refused"}</div>
               <div className="stack tight">
-                <b>X Layer said: {answer.reason === "BadSignature" ? "bad signature" : answer.reason}.</b>
-                <span className="muted">{["The wallet key is real, but the Nest never asks for it.", "Your signature is valid. It just is not the owner's.", "That signature was for another action. It fits nothing else."][answer.method]}</span>
-                {answer.hash ? <a href={explorerTx(answer.hash) ?? undefined} target="_blank" rel="noreferrer noopener">Your attempt is on the record <Icon name="ext" size="sm" /></a>
-                  : <div><Button size="sm" onClick={() => void pay("Record the attempt", answer.tx, "Your attempt is on the record.")}>Put it on the public record</Button></div>}
+                <b>{answer.valid === null ? "The Nest obeys only ML-DSA-65. This was an ordinary signature." : answer.valid ? "X Layer's verifier: a valid signature. The Nest: not my key." : "X Layer's verifier: not a signature for this action."}</b>
+                <span className="muted">{["The leaked key is real. It just has no say here.", "You signed correctly, with a key that owns nothing in this Nest.", "It was made for another action, and it fits nothing else."][answer.method]}</span>
+                <div className="row wrap-row">
+                  {answer.hash ? explorerTx(answer.hash) && <a href={explorerTx(answer.hash)!} target="_blank" rel="noreferrer noopener">Your attempt is on the record <Icon name="ext" size="sm" /></a>
+                    : <Button size="sm" onClick={() => void pay("Record the attempt", answer.tx, "Your attempt is on the record.")}>Put it on the public record</Button>}
+                  <ShareOnX text="I had the private key of this wallet and still could not steal its penguin." path="/heist" />
+                </div>
               </div>
             </div>
           )}
         </div>
-        <Callout icon="info">Better idea? The contracts are open. Call the Nest yourself with anything you like: whoever gets the penguin out keeps it and the prize.</Callout>
+        <Callout icon="info">Better idea? The contracts are open. Call the Nest yourself with anything you like: whoever gets the penguin out keeps it{h?.prize ? " and the prize" : ""}.</Callout>
       </section>
 
       <section className="section" aria-labelledby="record">
@@ -132,8 +150,8 @@ export function HeistPage() {
         <div className="panel act-table">
           {h?.recent.length ? (
             <Table caption="Latest attempts">
-              <thead><tr><Th>Who</Th><Th>Method</Th><Th>Result</Th><Th num>When</Th></tr></thead>
-              <tbody>{h.recent.map((r, i) => <tr key={i}><Td><Addr a={r.thief} /></Td><Td>{HOW[r.method]}</Td><Td>{REASON[r.reason] ?? "Refused"}</Td><Td num><span className="faint">{ago(r.time)}</span></Td></tr>)}</tbody>
+              <thead><tr><Th>Sent by</Th><Th>Method</Th><Th>Result</Th><Th num>When</Th></tr></thead>
+              <tbody>{h.recent.map((r, i) => <tr key={i}><Td>{same(r.thief, data?.ours) ? <span title={short(r.thief)}>A visitor, we paid the gas</span> : <Addr a={r.thief} />}</Td><Td>{HOW[r.method]}</Td><Td>{REASON[r.reason] ?? "Refused"}</Td><Td num><span className="faint">{ago(r.time)}</span></Td></tr>)}</tbody>
             </Table>
           ) : h ? <EmptyState compact title="Be the first to try" /> : <Skeleton h={120} />}
         </div>

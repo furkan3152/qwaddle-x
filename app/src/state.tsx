@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Call } from "@qwaddle/nest";
 import type { Address, Hex, TransactionReceipt } from "viem";
-import { connect, explain, findWallets, getDeployment, waitFor, type Wallet, type WalletOption } from "./lib/chain";
+import { connect, explain, findWallets, getDeployment, reader, waitFor, type Wallet, type WalletOption } from "./lib/chain";
 import { CHAIN_ID, type Deployment } from "./lib/config";
-import { hasBadge, holderKind, nestInfo, type NestInfo } from "./lib/data";
+import { hasBadge, holderKind, nestInfo, same, type Holder, type NestInfo } from "./lib/data";
 import { forget, loadSaved, lock, openBox, save, unlockWith, usePasskey, type SavedNest } from "./lib/keys";
-import { prepare, sendFrom, sponsor, type Transaction } from "./lib/nest";
+import { gasPayer, prepare, prepareSelfPaid, sendFrom, sponsor, type Transaction } from "./lib/nest";
+import { okb } from "./lib/money";
 
 export interface Toast {
   id: number;
@@ -19,9 +20,20 @@ export interface Toast {
 
 interface Doing {
   title: string;
-  calls: Call[];
-  value?: bigint;
+  /** What to do, or how to work it out once the Nest is known. */
+  calls: Call[] | ((nest: Address) => Call[] | Promise<Call[]>);
   done?: string;
+  /** Act as this wallet instead: one that X Layer counts as post-quantum, holding the NFT itself. */
+  as?: Address;
+}
+/** A confirmed action, and how long this device took to sign it. */
+export type Done = TransactionReceipt & { signedIn?: number };
+
+export interface ConnectedWallet extends Wallet {
+  kind: Holder;
+  /** It can hold, mint and sell here without a Nest. */
+  safe: boolean;
+  badge: boolean;
 }
 
 interface App {
@@ -35,13 +47,15 @@ interface App {
   unlock: (password?: string) => Promise<void>;
   lockNest: () => void;
   forgetNest: () => void;
-  wallet: (Wallet & { upgraded: boolean; badge: boolean }) | null;
-  connectWallet: () => Promise<Wallet | null>;
+  wallet: ConnectedWallet | null;
+  connectWallet: () => Promise<ConnectedWallet | null>;
+  /** Opens or unlocks the Nest and resolves once its key is ready; null if the visitor closed the dialog. */
+  openNest: () => Promise<SavedNest | null>;
   disconnectWallet: () => void;
-  /** Signs with the Nest's key and sends. Resolves to null if it did not go through. */
-  act: (d: Doing) => Promise<TransactionReceipt | null>;
+  /** Signs with the Nest's key and sends, opening the Nest first if need be. Null if it did not go through. */
+  act: (d: Doing) => Promise<Done | null>;
   /** An ordinary transaction from the connected wallet. */
-  pay: (title: string, tx: Transaction, done?: string) => Promise<TransactionReceipt | null>;
+  pay: (title: string, tx: Transaction, done?: string) => Promise<Done | null>;
   busy: string | null;
   toasts: Toast[];
   dismiss: (id: number) => void;
@@ -71,7 +85,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [version, setVersion] = useState(0);
-  const [dialog, setDialog] = useState<App["dialog"]>(null);
+  const [dialog, showDialog] = useState<App["dialog"]>(null);
+  const opening = useRef<((r: { saved: SavedNest; pk: Hex } | null) => void) | null>(null);
+  const opened = (r: { saved: SavedNest; pk: Hex } | null) => { opening.current?.(r); opening.current = null; };
+  const setDialog = useCallback((d: App["dialog"]) => {
+    showDialog(d);
+    if (!d) opened(null);
+  }, []);
   const [walletOptions, setWalletOptions] = useState<WalletOption[]>([]);
   const picking = useRef<((o: WalletOption | null) => void) | null>(null);
   const seq = useRef(0);
@@ -115,6 +135,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     save(CHAIN_ID, s);
     setSaved(s);
     setPublicKey(pk);
+    opened({ saved: s, pk });
   }, []);
 
   const unlock = useCallback(async (password?: string): Promise<Hex> => {
@@ -126,10 +147,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       throw new Error("That key does not belong to this Nest");
     }
     setPublicKey(k.publicKey);
+    opened({ saved, pk: k.publicKey });
     return k.publicKey;
   }, [saved]);
 
-  const connectWallet = useCallback(async (): Promise<Wallet | null> => {
+  /** The Nest and its key, asking for whatever is missing. */
+  const ready = useCallback(async (): Promise<{ saved: SavedNest; pk: Hex } | null> => {
+    if (saved && publicKey) return { saved, pk: publicKey };
+    if (saved?.how === "passkey") return { saved, pk: await unlock() };
+    return new Promise((res) => {
+      opening.current = res;
+      showDialog("open-nest");
+    });
+  }, [saved, publicKey, unlock]);
+
+  const connectWallet = useCallback(async (): Promise<ConnectedWallet | null> => {
     if (wallet) return wallet;
     const options = await findWallets();
     setWalletOptions(options);
@@ -137,16 +169,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!choice) {
       choice = await new Promise<WalletOption | null>((res) => {
         picking.current = res;
-        setDialog("pick-wallet");
+        showDialog("pick-wallet");
       });
-      setDialog(null);
+      showDialog(null);
     }
     if (!choice) return null;
     const w = await connect(choice);
-    setWallet({ ...w, upgraded: false, badge: false });
-    void Promise.all([holderKind(w.address), hasBadge(w.address)]).then(
-      ([k, badge]) => setWallet((cur) => (cur?.address === w.address ? { ...w, upgraded: k === "upgraded", badge } : cur)), () => {});
-    return w;
+    const [kind, badge] = await Promise.all([holderKind(w.address), hasBadge(w.address)]);
+    const full = { ...w, kind, safe: kind !== "ordinary", badge };
+    setWallet(full);
+    return full;
   }, [wallet]);
 
   useEffect(() => {
@@ -164,38 +196,64 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return receipt;
   }, [finish, refresh]);
 
-  const act = useCallback(async ({ title, calls, value = 0n, done }: Doing) => {
-    if (!saved) {
-      setDialog("open-nest");
-      return null;
-    }
-    const id = push({ title, kind: "pending", step: 0, detail: "Signing with your ML-DSA-65 key" });
-    setBusy(title);
+  const act = useCallback(async ({ title, calls, done, as }: Doing): Promise<Done | null> => {
+    let id = 0;
     try {
-      let pk = publicKey;
-      if (!pk) {
-        if (saved.how === "password") {
-          dismiss(id);
-          setDialog("open-nest");
-          return null;
+      if (as) {
+        const w = await connectWallet();
+        if (!w || !same(w.address, as)) throw new Error("Connect the wallet that holds it.");
+        id = push({ title, kind: "pending", step: 1, detail: "Confirm in your wallet" });
+        setBusy(title);
+        let last: Done | null = null;
+        for (const c of typeof calls === "function" ? await calls(as) : calls) {
+          last = await waitFor(await sendFrom(w, { to: c.to, data: c.data, value: c.value }));
         }
-        pk = await unlock();
+        finish(id, { kind: "ok", detail: done, hash: last?.transactionHash });
+        refresh();
+        return last;
       }
-      const { tx } = await prepare(saved, pk, calls, value);
+
+      const me = await ready();
+      if (!me) return null;
+      id = push({ title, kind: "pending", step: 0, detail: "Signing with your quantum-safe key" });
+      setBusy(title);
+      const batch = typeof calls === "function" ? await calls(me.saved.nest) : calls;
+      const value = batch.reduce((s, c) => s + c.value, 0n);
+      const { tx, signedIn } = await prepare(me.saved, me.pk, batch);
+      const sent = (hash: Hex, ms = signedIn) => follow(id, hash, done).then((r) => ({ ...r, signedIn: ms }));
       patch(id, { step: 1, detail: "Signed. Sending it to X Layer" });
-      const free = await sponsor(tx);
-      if ("hash" in free) return await follow(id, free.hash, done);
-      patch(id, { detail: free.refused || "Your wallet pays the gas. It cannot change what you signed." });
+
+      // 1. Our server pays, for actions that move no OKB.
+      let refused = "";
+      if (value === 0n) {
+        const free = await sponsor(tx);
+        if ("hash" in free) return await sent(free.hash);
+        refused = free.refused;
+      }
+      // 2. The Nest pays from its own OKB, still without any wallet.
+      const [balance, payer] = await Promise.all([reader.getBalance({ address: me.saved.nest }), gasPayer()]);
+      if (payer && balance > value) {
+        const own = await prepareSelfPaid(me.saved, me.pk, batch, payer);
+        if (balance >= value + own.fee) {
+          const r = await sponsor(own.tx);
+          if ("hash" in r) return await sent(r.hash, own.signedIn);
+          refused = r.refused || refused;
+        }
+      }
+      // 3. An ordinary wallet pays. It cannot change what was signed.
+      patch(id, { detail: [refused, "Your wallet pays the gas. It cannot change what you signed."].filter(Boolean).join(" ") });
       const w = await connectWallet();
-      if (!w) throw new Error("Cancelled.");
-      return await follow(id, await sendFrom(w, tx), done);
+      if (!w) throw new Error(value > 0n ? `Nothing was sent. Your Nest needs about ${okb(value > balance ? value - balance : value, 5)} OKB more, or a wallet that pays.` : "Nothing was sent. Your Nest is safe; try again in a while, or with a wallet that pays the gas.");
+      return await sent(await sendFrom(w, { ...tx, value: value > balance ? value - balance : 0n }));
     } catch (e) {
-      finish(id, { kind: "err", detail: explain(e) });
+      const detail = explain(e);
+      if (id) finish(id, { kind: "err", detail });
+      else if (detail !== "Cancelled.") tell("err", title, detail);
       return null;
     } finally {
       setBusy(null);
     }
-  }, [saved, publicKey, unlock, push, dismiss, follow, finish, connectWallet]);
+  }, [ready, push, follow, finish, connectWallet, refresh, tell]);
 
   const pay = useCallback(async (title: string, tx: Transaction, done?: string) => {
     const id = push({ title, kind: "pending", step: 1, detail: "Confirm in your wallet" });
@@ -217,10 +275,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     unlock: async (p) => void (await unlock(p)),
     lockNest: () => { void lock(); setPublicKey(null); },
     forgetNest: () => { void lock(); forget(CHAIN_ID); setPublicKey(null); setSaved(null); },
-    wallet, connectWallet, disconnectWallet: () => setWallet(null),
+    wallet, connectWallet, openNest: async () => (await ready().catch((e) => { tell("err", "Your Nest stayed locked", explain(e)); return null; }))?.saved ?? null, disconnectWallet: () => setWallet(null),
     act, pay, busy, toasts, dismiss, tell, version, refresh, dialog, setDialog, walletOptions,
     pickWallet: (o) => { picking.current?.(o); picking.current = null; },
-  }), [deployment, deploymentError, saved, nest, publicKey, adopt, unlock, wallet, connectWallet, act, pay, busy, toasts, dismiss, tell, version, refresh, dialog, walletOptions]);
+  }), [deployment, deploymentError, saved, nest, publicKey, adopt, unlock, ready, setDialog, wallet, connectWallet, act, pay, busy, toasts, dismiss, tell, version, refresh, dialog, walletOptions]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

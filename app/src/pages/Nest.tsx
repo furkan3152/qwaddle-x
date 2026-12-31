@@ -49,12 +49,12 @@ export function NestPage() {
         </Callout>
       )}
       <header className="panel x-nest-head">
-        <Qelvin pose={unlocked ? "happy" : "shield"} size={120} />
+        <Qelvin pose={unlocked ? "happy" : "shield"} size={80} />
         <div className="stack">
           <Kicker tone="aurora">{unlocked ? "Unlocked" : "Locked"}</Kicker>
           <h1 className="h-lg">My Nest</h1>
           <CopyAddress address={saved.nest} chars={6} label="Copy my Nest's address" />
-          <p className="muted small">{nest && !nest.deployed ? "It goes live on X Layer with your first mint or purchase. Do not send NFTs to it before that." : "Send NFTs or OKB on X Layer to this address."}</p>
+          <p className="muted small">{nest && !nest.deployed ? "It goes live on X Layer with your first mint or purchase. Do not send NFTs to it before that." : "Send NFTs or OKB on X Layer to this address. With some OKB in it, it pays its own gas."}</p>
         </div>
         <div className="x-nest-stats">
           <Stat label="Balance" value={nest ? okb(nest.balance) : "…"} unit="OKB" />

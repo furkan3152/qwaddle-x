@@ -1,12 +1,13 @@
 /**
- * A collection being drafted: details and 32x32 pixel layers, and the encoding the contract
- * stores (palette of up to 255 colours, each layer as run-length pairs).
+ * Pixel layers being drafted, and the encoding the contract stores (a palette of up to 255
+ * colours, each layer as run-length pairs), plus the checks every kind of draft shares.
  */
 import { toHex, type Hex } from "viem";
+import type { ArtDraft } from "./launch";
 
 export const SIZE = 32;
 export const PIXELS = SIZE * SIZE;
-export const LIMITS = { categories: 16, traits: 64, name: 32, weight: 65_535, colours: 255, colName: 48, symbol: 12, description: 500, supply: 10_000 };
+export const LIMITS = { categories: 16, traits: 64, name: 32, weight: 65_535, colours: 255, colName: 48, symbol: 12, description: 1000, supply: 10_000 };
 
 /** -1 is transparent, otherwise 0xRRGGBB. */
 export type Pixels = Int32Array;
@@ -20,7 +21,7 @@ const PRINTABLE = /^[\x20-\x7e]*$/;
 export function textError(s: string, min: number, max: number, what: string): string | null {
   if (s.length < min) return `${what} is missing`;
   if (s.length > max) return `${what} is longer than ${max} characters`;
-  if (!PRINTABLE.test(s) || s.includes('"') || s.includes("\\")) return `${what}: plain English letters only, no quotes or backslashes`;
+  if (!PRINTABLE.test(s) || s.includes('"') || s.includes("\\")) return `${what}: use plain letters, without accents, emoji, line breaks or double quotes`;
   return null;
 }
 
@@ -94,3 +95,67 @@ export async function importImage(file: Blob): Promise<Pixels> {
   bmp.close();
   return out;
 }
+
+/** Told while typing, so nobody finds out at the end. */
+export const plainNote = (s: string) => (PRINTABLE.test(s) && !/["\\]/.test(s) ? null : "Names and descriptions on chain take plain letters only: no accents, emoji, line breaks or double quotes.");
+
+export function picture(layers: Pixels[]): string {
+  const c = document.createElement("canvas");
+  c.width = c.height = SIZE;
+  const g = c.getContext("2d")!;
+  for (const l of layers) l.forEach((p, i) => { if (p >= 0) { g.fillStyle = `#${p.toString(16).padStart(6, "0")}`; g.fillRect(i % SIZE, i >> 5, 1, 1); } });
+  return c.toDataURL();
+}
+
+export function samples(cats: CategoryDraft[], n: number): string[] {
+  const full = cats.filter((c) => c.traits.length);
+  if (!full.length) return [];
+  return Array.from({ length: n }, () => picture(full.map((c) => {
+    let r = Math.random() * c.traits.reduce((s, t) => s + (t.weight || 0), 0);
+    return (c.traits.find((t) => (r -= t.weight || 0) < 0) ?? c.traits[0]!).pixels;
+  })));
+}
+export const combinations = (cats: CategoryDraft[]) => cats.reduce((n, c) => n * Math.max(1, c.traits.length), 1);
+
+/** A tiny set to look at before drawing one's own: three grounds, two fish, three crowns. */
+export function sampleSet(): CategoryDraft[] {
+  const make = (f: (x: number, y: number) => number) => Int32Array.from({ length: PIXELS }, (_, i) => f(i % SIZE, i >> 5));
+  const t = (name: string, weight: number, f: (x: number, y: number) => number) => ({ id: uid(), name, weight, pixels: make(f) });
+  const ground = (a: number, b: number) => (_: number, y: number) => (y > 24 ? b : a);
+  const fish = (skin: number) => (x: number, y: number) => {
+    const body = ((x - 15) / 10) ** 2 + ((y - 16) / 6) ** 2 < 1;
+    const tail = x >= 23 && x < 29 && Math.abs(y - 16) < x - 21;
+    return body && x === 9 && y === 14 ? 0x0a0e24 : body ? (y > 18 ? 0xf5fbff : skin) : tail ? skin : -1;
+  };
+  const crown = (c: number) => (x: number, y: number) => (x > 9 && x < 19 && (y === 9 || y === 10 || (y === 8 && x % 3 === 1)) ? c : -1);
+  return [
+    { id: uid(), name: "Water", traits: [t("Day", 10, ground(0x6cb4ec, 0x2d5aa8)), t("Night", 6, ground(0x1c2b5e, 0x0f1736)), t("Dusk", 3, ground(0xff9a3c, 0x8c2b42))] },
+    { id: uid(), name: "Fish", traits: [t("Orange", 10, fish(0xff9a3c)), t("Green", 5, fish(0x2bffb0))] },
+    { id: uid(), name: "Crown", traits: [t("None", 12, () => -1), t("Gold", 2, crown(0xffd24a)), t("Ice", 1, crown(0xcfe9fb))] },
+  ];
+}
+
+export function artProblems(art: ArtDraft): string[] {
+  const out: (string | null | false)[] = [];
+  if (art.kind === "gallery") {
+    out.push(!art.pieces.length && "Add at least one image");
+    for (const p of art.pieces) {
+      for (const t of p.traits) out.push(...traitProblems(t.name, t.value, p.name || p.file));
+      out.push(p.name ? textError(p.name, 1, 64, "An image name") : null);
+    }
+  } else if (art.kind === "remote") {
+    out.push(!/^(ipfs|ar|https):\/\/\S+$/.test(art.base) && "Paste the address of your metadata folder, starting with ipfs://", art.base.length > 200 && "That address is too long", textError(art.suffix, 0, 12, "File ending"));
+  } else {
+    const colours = palette(art.categories).length;
+    out.push(!art.categories.length && "Add your first layer of art", colours > LIMITS.colours && `${colours} colours; the limit is ${LIMITS.colours}`);
+    for (const c of art.categories) {
+      out.push(...traitProblems(c.name, "x", "Layer"), !c.traits.length && `"${c.name}" has no images`);
+      for (const t of c.traits) out.push(textError(t.name, 1, LIMITS.name, `A trait in "${c.name}"`), !(t.weight >= 1 && t.weight <= LIMITS.weight && Number.isInteger(t.weight)) && `The weight of "${t.name}" must be a whole number above 0`);
+    }
+  }
+  return [...new Set(out.filter((x): x is string => !!x))];
+}
+const traitProblems = (name: string, value: string, where: string) => [
+  textError(name, 1, 32, `${where}: a trait name`), textError(value, 1, 64, `${where}: a trait value`),
+  /quantum/i.test(name) && `${where}: a trait name cannot mention "quantum", because Qwaddle writes the quantum history itself`,
+];

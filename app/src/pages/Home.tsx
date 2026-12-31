@@ -6,25 +6,26 @@ import { CollectionAvatar, CollectionImg, colLink, int, LoadError, NftCard, okb,
 import { MintBox } from "../components/MintBox";
 import { Badge, EmptyState, Kicker, SectionHead, Skeleton, Stat, Ticker } from "../components/parts";
 import { Qelvin } from "../components/Qelvin";
-import { activity, collections, heist, listings, tokens, totals, type Collection, type Token } from "../lib/data";
+import { activity, collections, heist, listings, same, tokens, totals, type Collection } from "../lib/data";
 import { door } from "../lib/passes";
 import { useApp } from "../state";
 
-async function load() {
-  const [cols, live, acts, sums, h] = await Promise.all([collections(), listings(60), activity(0, 8), totals(), heist()]);
-  const fresh = await Promise.all(
-    live.slice(0, 6).map(async (l) => {
-      const col = cols.find((c) => c.address.toLowerCase() === l.collection.toLowerCase());
-      const [token] = col ? await tokens(col, l.tokenId, l.tokenId) : [];
-      return col && token ? { l, col, token } : null;
-    }),
-  );
+/** What is for sale now: the newest six, and the lowest price of each collection. */
+async function market(cols: Collection[]) {
+  const live = await listings(120);
   const floors = new Map<string, bigint>();
   for (const l of live) {
     const k = l.collection.toLowerCase();
     if (!floors.has(k) || l.price < floors.get(k)!) floors.set(k, l.price);
   }
-  return { cols, acts, sums, h, floors, fresh: fresh.filter((f): f is { l: (typeof live)[0]; col: Collection; token: Token } => !!f) };
+  const fresh = await Promise.all(
+    live.filter((l) => cols.some((c) => same(c.address, l.collection))).slice(0, 6).map(async (l) => {
+      const col = cols.find((c) => same(c.address, l.collection))!;
+      const [token] = await tokens(col, l.tokenId, l.tokenId);
+      return { l, col, token: token! };
+    }),
+  );
+  return { floors, fresh };
 }
 
 function Hero({ col }: { col?: Collection }) {
@@ -37,11 +38,11 @@ function Hero({ col }: { col?: Collection }) {
       <div className="hm-hero-shade" aria-hidden />
       <div className="hm-hero-status">{badge}</div>
       <div className="hm-hero-content">
-        <Kicker tone="gold">On X Layer</Kicker>
+        <Kicker tone="gold">Quantum-safe NFTs on X Layer</Kicker>
         <h1 id="hero" className="t-brand-xl hm-hero-title x-title">NFTs your wallet key can't lose</h1>
         <p className="hm-hero-desc x-desc">
-          Someone who steals an ordinary wallet key takes everything in it. A Qwaddle NFT lives in a Nest, which opens only with a
-          quantum-safe signature that X Layer itself checks.
+          A thief with your wallet key takes every NFT in it, and one day a quantum computer could work that key out from what your
+          wallet has already shown. An NFT here lives in a Nest instead. It obeys only a quantum-safe signature, and X Layer itself checks it.
         </p>
         {col ? <MintBox col={col} className="hm-mintbox" /> : (
           <div className="hm-mintbox panel"><Skeleton w="60%" h={26} /><Skeleton h={8} style={{ margin: "18px 0" }} /><Skeleton h={48} radius={0} /></div>
@@ -52,20 +53,25 @@ function Hero({ col }: { col?: Collection }) {
 }
 
 const STEPS: { icon: IconName; title: string; text: string }[] = [
-  { icon: "key", title: "Make a key", text: "A fingerprint or a password makes an ML-DSA-65 key on your device. No seed phrase." },
+  { icon: "key", title: "Make a key", text: "A fingerprint or a password makes a quantum-safe key (ML-DSA-65) on your device. No seed phrase." },
   { icon: "shield", title: "Mint into your Nest", text: "The contract accepts the mint only after X Layer has checked your signature." },
   { icon: "tag", title: "Trade safely", text: "Listing, selling and sending all need that key. Buyers can pay from any wallet." },
 ];
 
 export function Home() {
   const { deploymentError } = useApp();
-  const { data, error, retry } = useLoad(load, [], 20_000);
-  const byAddress = useMemo(() => new Map(data?.cols.map((c) => [c.address.toLowerCase(), c])), [data]);
-  const genesis = data?.cols.find((c) => c.isGenesis) ?? data?.cols[0];
+  // Each part loads and fails on its own, so a slow answer never holds back the mint box.
+  const { data: cols, error, retry } = useLoad(() => collections(), [], 20_000);
+  const { data: h } = useLoad(heist, [], 20_000);
+  const { data: sums } = useLoad(totals, [], 20_000);
+  const { data: acts } = useLoad(() => activity(0, 8), [], 20_000);
+  const { data: sale } = useLoad(async () => (cols ? market(cols) : undefined), [cols?.length], 20_000);
+  const byAddress = useMemo(() => new Map(cols?.map((c) => [c.address.toLowerCase(), c])), [cols]);
+  const genesis = cols?.find((c) => c.isGenesis) ?? cols?.[0];
   if (deploymentError) return <div className="page"><EmptyState as="h1" title="Not open here yet" pose="sleep">{deploymentError}</EmptyState></div>;
   return (
     <div className="page home">
-      {error && !data && <LoadError error={error} retry={retry} />}
+      {error && !cols && <LoadError error={error} retry={retry} />}
       <div className="hm-top x-top">
         <Hero col={genesis} />
         <aside className="x-side">
@@ -75,19 +81,19 @@ export function Home() {
             <div className="x-heist-row">
               <Qelvin pose="shield" size={120} />
               <div>
-                <div className="x-big num">{data?.h ? <Ticker value={data.h.attempts} /> : "…"}</div>
+                <div className="x-big num">{h ? <Ticker value={h.attempts} /> : "…"}</div>
                 <div className="muted small">attempts to steal its penguin</div>
-                <div className="x-big num ok">{data?.h?.winner ? "1" : "0"}</div>
+                <div className={`x-big num ${h && !h.winner ? "ok" : ""}`}>{h ? (h.winner ? "1" : "0") : "…"}</div>
                 <div className="muted small">worked</div>
               </div>
             </div>
             <span className="btn secondary sm">Try to steal it <Icon name="arrow" /></span>
           </a>
           <div className="panel x-totals" aria-label="Totals, read from X Layer">
-            <Stat label="Nests opened" value={data ? <Ticker value={data.sums.nests} /> : "…"} size="sm" />
-            <Stat label="NFTs minted" value={data ? <Ticker value={data.sums.mints} /> : "…"} size="sm" />
-            <Stat label="Sales" value={data ? <Ticker value={data.sums.sales} /> : "…"} size="sm" />
-            <Stat label="Volume" value={data ? okb(data.sums.volume) : "…"} unit="OKB" size="sm" />
+            <Stat label="Nests opened" value={sums ? <Ticker value={sums.nests} /> : "…"} size="sm" />
+            <Stat label="NFTs minted" value={sums ? <Ticker value={sums.mints} /> : "…"} size="sm" />
+            <Stat label="Sales" value={sums ? <Ticker value={sums.sales} /> : "…"} size="sm" />
+            <Stat label="Volume" value={sums ? okb(sums.volume) : "…"} unit="OKB" size="sm" />
           </div>
         </aside>
       </div>
@@ -112,35 +118,35 @@ export function Home() {
       <section className="section" aria-labelledby="cols">
         <SectionHead id="cols" kicker={<Kicker>Launchpad</Kicker>} title="Collections" actions={<ButtonLink to="/create" size="sm" icon="sparkle">Launch yours</ButtonLink>} />
         <div className="x-cols">
-          {data?.cols.map((c) => (
+          {cols?.map((c) => (
             <a key={c.address} className="hm-dcard px-frame" href={`#${colLink(c.address)}`}>
               <div className="hm-dcard-cov x-cov"><CollectionImg col={c.address} /></div>
               <div className="hm-dcard-bd">
                 <div className="row"><CollectionAvatar col={c.address} size={40} /><b className="hm-dcard-nm">{c.name}</b></div>
                 <div className="hm-dcard-ft">
                   <span>Minted <b className="num">{int(c.totalMinted)} / {int(c.maxSupply)}</b></span>
-                  <span className="r">Floor <b className="num">{data.floors.has(c.address.toLowerCase()) ? `${okb(data.floors.get(c.address.toLowerCase())!)} OKB` : "—"}</b></span>
+                  <span className="r">Floor <b className="num">{sale?.floors.has(c.address.toLowerCase()) ? `${okb(sale.floors.get(c.address.toLowerCase())!)} OKB` : "—"}</b></span>
                 </div>
               </div>
             </a>
           )) ?? Array.from({ length: 3 }, (_, i) => <Skeleton key={i} h={220} />)}
-          {data && data.cols.length < 3 && (
-            <a className="hm-dcard px-frame x-yours" href="#/create"><Qelvin pose="think" size={80} /><b>Your community's collection</b><span className="muted small">Upload pixel layers, let your token's holders in first, earn from every sale.</span></a>
+          {cols && cols.length < 3 && (
+            <a className="hm-dcard px-frame x-yours" href="#/create"><Qelvin pose="think" size={80} /><b>Your community's collection</b><span className="muted small">Drop your images, let your token's holders in first, earn from every sale.</span></a>
           )}
         </div>
       </section>
 
-      {!!data?.fresh.length && (
+      {!!sale?.fresh.length && (
         <section className="section" aria-labelledby="fresh">
           <SectionHead id="fresh" kicker={<Kicker>Marketplace</Kicker>} title="Freshly listed" />
-          <div className="grid-cards cols-6">{data.fresh.map((f, i) => <NftCard key={String(f.l.id)} col={f.col} token={f.token} price={f.l.price} index={i} />)}</div>
+          <div className="grid-cards cols-6">{sale.fresh.map((f, i) => <NftCard key={String(f.l.id)} col={f.col} token={f.token} price={f.l.price} index={i} />)}</div>
         </section>
       )}
 
       <section className="section" aria-labelledby="acts">
         <SectionHead id="acts" kicker={<Kicker>Live</Kicker>} title="Latest activity" />
         <div className="panel act-table">
-          {data?.acts.length ? <ActivityTable rows={data.acts} cols={byAddress} /> : data ? <EmptyState compact title="Nothing yet" action={<Button size="sm" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>Mint the first one</Button>} /> : <Skeleton h={160} />}
+          {acts?.length ? <ActivityTable rows={acts} cols={byAddress} /> : acts ? <EmptyState compact title="Nothing yet" action={<Button size="sm" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>Mint the first one</Button>} /> : <Skeleton h={160} />}
         </div>
       </section>
     </div>
