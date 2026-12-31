@@ -104,9 +104,9 @@ describe("Art that lives elsewhere", () => {
     const creator = await w.openNest(1);
     const c = await w.found(creator, { art: 2, maxSupply: 3, reserve: 0, perAccount: 3 });
     await w.viem.assertions.revertWithCustomError(creator.run([w.call(c, "seal")]), c, "ArtNotReady");
-    await creator.run([w.call(w.remote, "set", [c.address, "ipfs://bafyfolder/", ".json"]), w.call(c, "seal")]);
+    await creator.run([w.call(w.remote, "set", [c.address, "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi/", ".json"]), w.call(c, "seal")]);
     await mintAll(w, c, 3n);
-    assert.equal(await c.read.tokenURI([2n]), "ipfs://bafyfolder/2.json");
+    assert.equal(await c.read.tokenURI([2n]), "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi/2.json");
   });
 });
 

@@ -40,6 +40,8 @@ abstract contract XLayerAccounts {
     /// Four times what the real accounts used when we measured them (about 15,000 each).
     uint256 private constant ANSWER_GAS = 60_000;
 
+    error MoreGas();
+
     IEoaPolicy public immutable policy;
     /// Zero where X Layer has no register (testnet).
     IAccountRegistry public immutable registry;
@@ -72,10 +74,14 @@ abstract contract XLayerAccounts {
         return true;
     }
 
-    /// Copies at most `words` of the answer, whatever its real length, and never reverts.
+    /// Copies at most `words` of the answer, whatever its real length. A failed or silent account is
+    /// a "no". Too little gas to ask properly is not an answer, so that reverts: otherwise a caller
+    /// could starve the question and have a good account written down as a bad one.
     function _ask(address who, bytes memory data, uint256 words) private view returns (bool ok, uint256[] memory r) {
         r = new uint256[](words);
         uint256 gasLimit = ANSWER_GAS;
+        // A call may pass on 63/64 of what is left; this keeps the full amount within that.
+        if (gasleft() < gasLimit + gasLimit / 32 + 3_000) revert MoreGas();
         assembly ("memory-safe") {
             ok := staticcall(gasLimit, who, add(data, 32), mload(data), add(r, 32), mul(words, 32))
             ok := and(ok, gt(returndatasize(), 63))

@@ -18,14 +18,38 @@ contract Remote is Art {
 
     mapping(address => Place) public placeOf;
 
-    /// @notice For example `ipfs://<folder>/` and `.json`. Numbers start at 1.
+    /// @notice `ipfs://<folder's hash>/` or `ar://<transaction>/`, with more folders after it if need
+    ///         be, and for example `.json`. Numbers start at 1. Names that can be pointed somewhere
+    ///         else later (IPNS, ArNS, "..") are refused, written plainly or in disguise.
     function set(address collection, string calldata base, string calldata suffix) external setup(collection) {
-        Text.check(bytes(base), 12, 200);
-        bytes12 head = bytes12(bytes(base));
-        // ipfs://ipns/ is a name whose owner can point it somewhere else.
-        if ((bytes7(head) != "ipfs://" && bytes5(head) != "ar://") || head == "ipfs://ipns/") revert BadArt();
+        Text.check(bytes(base), 48, 200);
         Text.check(bytes(suffix), 0, 12);
+        _checkBase(bytes(base));
+        for (uint256 i = 0; i < bytes(suffix).length; ++i) {
+            if (!_plain(bytes(suffix)[i]) && bytes(suffix)[i] != ".") revert BadArt();
+        }
         placeOf[collection] = Place(base, suffix);
+    }
+
+    function _checkBase(bytes calldata b) private pure {
+        bool ipfs = bytes7(b) == "ipfs://";
+        if (!ipfs && bytes5(b) != "ar://") revert BadArt();
+        uint256 start = ipfs ? 7 : 5;
+        uint256 i = start;
+        while (i < b.length && b[i] != "/") {
+            if (!_plain(b[i])) revert BadArt();
+            ++i;
+        }
+        // An IPFS hash has 46 characters or more, an Arweave transaction exactly 43.
+        if (ipfs ? i - start < 46 : i - start != 43) revert BadArt();
+        for (; i < b.length; ++i) {
+            if (!_plain(b[i]) && b[i] != "/" && !(b[i] == "." && b[i - 1] != "." && b[i - 1] != "/")) revert BadArt();
+        }
+        if (b[b.length - 1] == ".") revert BadArt();
+    }
+
+    function _plain(bytes1 c) private pure returns (bool) {
+        return (c >= "0" && c <= "9") || (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || c == "-" || c == "_";
     }
 
     function isReady(address collection, uint256) external view override returns (bool) {

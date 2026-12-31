@@ -10,10 +10,18 @@ export interface Revealed { publicKey: Hex; hash: Hex; time: number }
 
 const sentBy = (address: Address, blockNumber: bigint) => reader.getTransactionCount({ address, blockNumber });
 
-/** The block of the first transaction, by asking about eight points at a time. */
+/**
+ * The block of the first transaction. Longer and longer steps back from today until nothing had
+ * been sent yet, because public nodes answer slowly about very old blocks; then eight points at a time.
+ */
 async function firstBlock(address: Address): Promise<bigint> {
+  const now = await reader.getBlockNumber();
   let low = 0n; // nothing sent up to here
-  let high = await reader.getBlockNumber();
+  let high = now;
+  for (let back = 2_000n; back < now; back *= 8n) {
+    if ((await sentBy(address, now - back)) === 0) { low = now - back; break; }
+    high = now - back;
+  }
   while (high - low > 1n) {
     const step = (high - low) / 9n || 1n;
     const points = Array.from({ length: 8 }, (_, i) => low + step * BigInt(i + 1)).filter((p) => p > low && p < high);

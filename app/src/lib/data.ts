@@ -175,7 +175,7 @@ export async function listings(want: number): Promise<Listing[]> {
 /** Everything for sale in one collection, asked token by token. */
 export async function listingsIn(col: Pick<Collection, "address" | "totalMinted">): Promise<Listing[]> {
   const { market } = await getDeployment();
-  const step = 100; // small enough for the RPC even when every seller answers as slowly as it may
+  const step = 50; // small enough for the RPC even when every seller answers as slowly as it may
   const pages = await Promise.all(Array.from({ length: Math.ceil(col.totalMinted / step) }, (_, i) =>
     reader.readContract({ address: market, abi: marketAbi, functionName: "liveIn", args: [col.address, BigInt(i * step + 1), BigInt(Math.min(col.totalMinted, (i + 1) * step))] })));
   return pages.flat().map((l) => ({ id: l.id, collection: col.address, tokenId: l.tokenId, price: l.price, seller: l.seller, time: l.time }));

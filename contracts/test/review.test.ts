@@ -221,6 +221,18 @@ describe("Review: holds", () => {
     assert.equal(await w.hub.read.isOfficialAccount([a.address], within(200_000n)), false);
   });
 
+  it("nobody can starve the question and have a good account written down as Broken", async () => {
+    const w = await world();
+    const a = await w.viem.deployContract("AccountStand");
+    for (let i = 1; i <= 8; i++) await a.write.addOwner([`0x${String(i).repeat(64)}`, w.validators[0]]);
+    await w.registry.write.register([a.address, true]);
+    const c = await w.launch(await w.openNest(1));
+    const m = w.call(c, "mint", [1n, NO_PASS]);
+    await a.write.run([m.to, m.data]);
+    for (let gas = 60_000n; gas < 700_000n; gas += 20_000n) await c.write.report([1n], { account: w.thief.account, gas }).catch(() => {});
+    assert.equal(await c.read.historyOf([1n]), TRUSTED);
+  });
+
   it("a listing dies with the seller's protection, so nobody buys a Broken NFT unawares", async () => {
     const w = await world();
     const c = await w.launch(await w.openNest(1));
@@ -277,10 +289,13 @@ describe("Review: holds", () => {
     const w = await world();
     const creator = await w.openNest(1);
     const c = await w.found(creator, { art: 2, maxSupply: 3, reserve: 0 });
-    for (const base of ["http://creator.example/meta/", "https://creator.example/", "ipfs://ipns/creator.example/", "ipns://creator.example/"]) {
+    const cid = "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
+    const bad = ["http://creator.example/meta/", "ipfs://ipns/creator.example/", "ipfs://../ipns/creator.example/", "ipfs://%2e%2e/ipns/creator.example/", "ar://some-name/",
+      `ipfs://${cid}/../../ipns/creator.example/`, `ipfs://${cid}/%2e%2e/`, `ipfs://${cid}/?x=`, `ipfs://${cid}/a#`, `ipfs://${cid}/.`, `ipfs://${cid}/a..b/`];
+    for (const base of bad.map((x) => x.padEnd(48, "x/"))) {
       await assert.rejects(creator.run([w.call(w.remote, "set", [c.address, base, ""])]));
     }
-    await creator.run([w.call(w.remote, "set", [c.address, "ipfs://bafybeigdyrzt/", ".json"]), w.call(c, "seal")]);
+    await creator.run([w.call(w.remote, "set", [c.address, `ipfs://${cid}/v1.2/`, ".json"]), w.call(c, "seal")]);
     assert.equal(await c.read.isSealed(), true);
   });
 

@@ -105,14 +105,20 @@ const send = ({ estimate, price }: Awaited<ReturnType<typeof weigh>>, to: Addres
   return { hash, entry };
 });
 
-/** A repaid batch stops counting as spent only when its receipt says it worked. */
-async function settle(hash: Hex, entry: (typeof spending)[number], who: string[]) {
+/**
+ * Books what a repaying batch really cost us once its receipt is in. A batch can burn more gas than
+ * it was estimated at, or fail and undo its repayment; either way the loss counts, and a large
+ * one puts its sender out for the day.
+ */
+async function settle(hash: Hex, entry: (typeof spending)[number], repays: bigint, who: string[]) {
   try {
     const r = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
-    if (r.status === "success") spending.splice(spending.indexOf(entry), 1);
-    else for (const x of who) failed.take(x);
+    const loss = r.gasUsed * r.effectiveGasPrice + BigInt((r as { l1Fee?: bigint | string | null }).l1Fee ?? 0) - (r.status === "success" ? repays : 0n);
+    entry.wei = loss > 0n ? loss : 0n;
+    // A mint may honestly need a little more than estimated, so only a real gap closes the door.
+    if (loss * 5n > repays) for (const x of who) failed.take(x);
   } catch {
-    // No answer: it keeps counting.
+    // No answer: it keeps counting in full.
   }
 }
 
@@ -141,6 +147,8 @@ createServer(async (req, res) => {
     if (!isAddress(to) || !isHex(data)) return say(400, { error: "Not a transaction" });
     const v = await judge(to, data, places);
     if (!perPlace[v.kind].take(from)) return say(429, { error: slow });
+    // Priced first: a batch the chain would refuse never holds up the Nest it names.
+    const weighed = await weigh(to, data);
     const who = v.kind === "paid" ? [from, v.who] : [];
     if (who.some((x) => failed.full(x))) return say(429, { error: "Your last batch failed, so this wallet-free way is closed until tomorrow. Any wallet can still pay for it." });
     // A launch sends one batch after another, so give the last one a moment to settle.
@@ -150,11 +158,11 @@ createServer(async (req, res) => {
     const mine = new Promise<void>((ok) => { release = ok; }).then(() => { for (const x of who) underway.delete(x); });
     for (const x of who) underway.set(x, mine);
     try {
-      const { hash, entry } = await send(await weigh(to, data), to, data, v.kind, v.repays, () => {
+      const { hash, entry } = await send(weighed, to, data, v.kind, v.repays, () => {
         if (["mint", "action"].includes(v.kind) && !perNest.take(v.who)) throw new Error(slow);
         if (!recent.take(keccak256(data))) throw new Error(slow);
       });
-      if (who.length) void settle(hash, entry, who).finally(release);
+      if (who.length) void settle(hash, entry, v.repays, who).finally(release);
       return say(200, { hash });
     } catch (e) {
       release();

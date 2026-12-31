@@ -135,6 +135,9 @@ export function sampleSet(): CategoryDraft[] {
   ];
 }
 
+/** The same rule as Remote.sol: the address must name its own content, so nobody can swap it later. */
+const FOLDER = /^(ipfs:\/\/[\w-]{46,}|ar:\/\/[\w-]{43})(\/([\w-]+(\.[\w-]+)*)?)*$/;
+
 export function artProblems(art: ArtDraft): string[] {
   const out: (string | null | false)[] = [];
   if (art.kind === "gallery") {
@@ -145,7 +148,7 @@ export function artProblems(art: ArtDraft): string[] {
       out.push(p.name ? textError(p.name, 1, 64, "An image name") : null);
     }
   } else if (art.kind === "remote") {
-    out.push(!/^(ipfs:\/\/(?!ipns\/)|ar:\/\/)\S{5,}$/.test(art.base) && "Paste the address of your metadata folder, starting with ipfs:// or ar://", art.base.length > 200 && "That address is too long", textError(art.suffix, 0, 12, "File ending"));
+    out.push(!FOLDER.test(art.base) && "Paste the address of your metadata folder: ipfs://, the long folder code, then /", art.base.length > 200 && "That address is too long", !/^[\w.-]{0,12}$/.test(art.suffix) && "The file ending is something like .json");
   } else {
     const colours = palette(art.categories).length;
     out.push(!art.categories.length && "Add your first layer of art", colours > LIMITS.colours && `${colours} colours; the limit is ${LIMITS.colours}`);
