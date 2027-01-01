@@ -32,7 +32,7 @@ export function SaleForm({ sale: s, onChange, holders, hasList }: { sale: Sale; 
       <Checkbox checked={s.holders} onChange={(on) => set({ holders: on })}>People on my list, such as my token's holders</Checkbox>
       {s.holders && (
         <Field label="Their addresses"
-          hint={holders.addresses.length ? `${int(holders.addresses.length)} ${holders.addresses.length === 1 ? "address" : "addresses"}, one place each${holders.repeated ? `. ${int(holders.repeated)} repeated ones left out` : ""}` : hasList ? "A list is already in place. Add addresses here only to replace it." : "One per line, or a CSV file from an explorer"}
+          hint={holders.addresses.length ? `${int(holders.addresses.length)} ${holders.addresses.length === 1 ? "address" : "addresses"}, one place each${holders.repeated ? `. ${int(holders.repeated)} repeated, left out` : ""}` : hasList ? "A list is already in place. Add addresses here only to replace it." : "One per line, or a CSV file from an explorer"}
           error={holders.bad.length ? `Not an address: ${holders.bad[0]}` : null}>
           {(id, by) => (
             <>

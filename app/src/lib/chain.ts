@@ -89,6 +89,15 @@ export async function waitFor(hash: Hex) {
   return receipt;
 }
 
+/** Whether an account holds this much. Money that just arrived is not on every node yet, so a "no" is asked again. */
+export async function holds(address: Address, wei: bigint): Promise<boolean> {
+  for (let tries = 0; tries < 6; tries++) {
+    if (tries) await new Promise((ok) => setTimeout(ok, 500));
+    if ((await reader.getBalance({ address }).catch(() => 0n)) >= wei) return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------- errors
 
 const PLAIN: Record<string, string> = {

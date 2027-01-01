@@ -13,7 +13,7 @@ import { Modal } from "../components/Overlay";
 import { Callout, Kicker, Progress, Skeleton } from "../components/parts";
 import { Qelvin } from "../components/Qelvin";
 import { SaleForm } from "../components/SaleForm";
-import { explain, reader } from "../lib/chain";
+import { explain, reader, holds } from "../lib/chain";
 import { CHAIN_ID } from "../lib/config";
 import { dropDraft, loadDraft, saveDraft } from "../lib/drafts";
 import { collection, nestInfo, unfinished } from "../lib/data";
@@ -120,11 +120,11 @@ export function CreatePage() {
   const clean = d.name || d.art ? plainNote(d.name + d.description) : null;
 
   /** Checks the form, and shows once more what is about to become permanent. */
-  const review = () => {
+  const review = async () => {
     setTried(true);
     setStopped(null);
     if (!problems.length) {
-      if (saved && missing > 0n) return setStopped("Everything is ready. Send your Nest the OKB shown above, then press Launch again.");
+      if (saved && cost && missing > 0n && !(await holds(saved.nest, cost.wei))) return setStopped("Everything is ready. Send your Nest the OKB shown above, then press Launch again.");
       return d.address ? void launch() : setSure(true);
     }
     if (!d.name.trim()) {
@@ -138,7 +138,7 @@ export function CreatePage() {
     if (!d.art || !deployment) return;
     const me = await openNest();
     if (!me) return;
-    if (cost && (await reader.getBalance({ address: me.nest })) < cost.wei) {
+    if (cost && !(await holds(me.nest, cost.wei))) {
       refresh();
       return setStopped("Your Nest is ready. Send it the OKB shown above, then press Launch again.");
     }

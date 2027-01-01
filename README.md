@@ -6,7 +6,7 @@ English · [中文](README.zh.md)
 
 [![ci](https://github.com/furkan3152/qwaddle-x/actions/workflows/ci.yml/badge.svg)](https://github.com/furkan3152/qwaddle-x/actions/workflows/ci.yml) ![X Layer](https://img.shields.io/badge/X%20Layer-testnet%201952-1f6feb) [![MIT](https://img.shields.io/badge/licence-MIT-2ea043)](LICENSE)
 
-> **Status, 1 January 2027:** live on X Layer testnet, where a script walked the flows below in a real browser. The newest parts (the second penguin of the heist, chicks, and the end of the two-day recovery wait) have run on a local chain so far. The account code is checked against X Layer mainnet on every push. Mainnet deployment is next.
+> **Status, 1 January 2027:** live on X Layer testnet, where a script walked the flows below in a real browser. Two parts take a day or more, and have run only on a local chain so far: hatching a chick and finishing a recovery. The account code is checked against X Layer mainnet on every push. Mainnet deployment is next.
 
 [For judges](JUDGES.md) · [Verify in two minutes](#verify-in-two-minutes) · [On chain](#on-chain) · [Known limits](#known-limits)
 
@@ -17,6 +17,8 @@ English · [中文](README.zh.md)
 One private key, published on the site. Two identical penguins: one in that key's ordinary wallet, one in the Nest the same wallet opened.
 
 Press one button and the key is used on both. The [first penguin](contracts/src/Twin.sol) is stolen, every time. The [second](contracts/src/Heist.sol) stays. Then try a quantum key of your own, or a real signature copied from the chain. Every attempt is a real transaction, no wallet needed, and the contracts keep the score.
+
+![One leaked key, two penguins: one stolen, one not](docs/heist.png)
 
 ## What it does
 
@@ -107,26 +109,30 @@ An earlier Qwaddle ran on Robinhood Chain. Its Genesis mint was cancelled on 18 
 
 ## On chain
 
-**X Layer testnet, chain 1952.** Mainnet comes next; the site and this table will then point there. Every source is published and matches the code on chain exactly: [Sourcify](https://repo.sourcify.dev/1952/0x68d9672dc49a0e9505a55ccaeab49dcac66aa54e).
+**X Layer testnet, chain 1952.** Mainnet comes next; the site and this table will then point there. Every source is published and matches the code on chain exactly: [Sourcify](https://repo.sourcify.dev/1952/0x3aa131e91851f97c36548143caee5df5c3284bf5).
 
 | Contract | Address |
 | --- | --- |
-| Hub `Qwaddle` | [`0x68d9…a54e`](https://web3.okx.com/explorer/xlayer-test/address/0x68d9672dc49a0e9505a55ccaeab49dcac66aa54e) |
-| `NestFactory` | [`0xa2a0…470a`](https://web3.okx.com/explorer/xlayer-test/address/0xa2a01d481f79ab08842d7dd000dddc82f1d6470a) |
-| `Market` | [`0xF5b4…4DB2`](https://web3.okx.com/explorer/xlayer-test/address/0xF5b4E000374a4194146e191b9E950d8F48494DB2) |
-| Genesis `Collection` | [`0xA944…23e4`](https://web3.okx.com/explorer/xlayer-test/address/0xA9449e21a27d61D4f252674c4278BEBFED9523e4) |
-| `Heist` | [`0x45e5…8a91`](https://web3.okx.com/explorer/xlayer-test/address/0x45e507d8543dae6025b58ad727e637b161ef8a91) |
+| Hub `Qwaddle` | [`0x3aa1…4bf5`](https://web3.okx.com/explorer/xlayer-test/address/0x3aa131e91851f97c36548143caee5df5c3284bf5) |
+| `NestFactory` | [`0xe42a…ca22`](https://web3.okx.com/explorer/xlayer-test/address/0xe42a9418d35f8c004ffe0a0f98411e097698ca22) |
+| `Market` | [`0xeB46…E002`](https://web3.okx.com/explorer/xlayer-test/address/0xeB4624B495ed0dadB2D73F8B23B983E61E2AE002) |
+| Genesis `Collection` | [`0xFAa0…1FDb`](https://web3.okx.com/explorer/xlayer-test/address/0xFAa07b7182867f32bDb3f117361a6eB286471FDb) |
+| Chicks `Collection` | [`0x2c43…7d41`](https://web3.okx.com/explorer/xlayer-test/address/0x2c43098f919a14035f0a4012B7f940b9EC617d41) |
+| `Heist` | [`0x25d6…fdf9`](https://web3.okx.com/explorer/xlayer-test/address/0x25d6e31f85ae497e1403ef2dae4c62d7fa41fdf9) |
+| `Twin` | [`0xaa10…18fc`](https://web3.okx.com/explorer/xlayer-test/address/0xaa103d8f243fef4117b6af4a7eee022dfd5718fc) |
 
 | What happened | Transaction |
 | --- | --- |
-| A new Nest opens and mints, authorised by ML-DSA-65 | [`0xd2c168…`](https://web3.okx.com/explorer/xlayer-test/tx/0xd2c16861981448e9b1fd33a767a31bd44a8bbc0040d22cd0b7af3bbdc111c1d9) |
-| It lists the NFT | [`0x3ee6f0…`](https://web3.okx.com/explorer/xlayer-test/tx/0x3ee6f0960cdafefa9c5862b0bed32672b7ccea3b0d3e2d524084150a9204d7eb) |
-| An ordinary wallet pays; the NFT lands in the buyer's new Nest | [`0x4bd9aa…`](https://web3.okx.com/explorer/xlayer-test/tx/0x4bd9aa32552888974e80a2b4597c635fa7d885f85f43b20f1ad759efc85b1530) |
-| It is sent to an ordinary wallet and becomes Broken | [`0x906443…`](https://web3.okx.com/explorer/xlayer-test/tx/0x906443358c2b695af09a3dc93af74a4309af89256d062a859579c9238040482a) |
-| A theft with the leaked wallet key is refused | [`0xb3aebc…`](https://web3.okx.com/explorer/xlayer-test/tx/0xb3aebc6b88771547b19e32c30d98817c4cab71f83dcc005651379117fbc9e361) |
-| A theft with another ML-DSA key is refused | [`0x0ff5ef…`](https://web3.okx.com/explorer/xlayer-test/tx/0x0ff5ef06ba1acbb7e908d054ef98c0659194398865492f77cf627818d8ba3e97) |
-| A theft with a copied real signature is refused | [`0xa5c58d…`](https://web3.okx.com/explorer/xlayer-test/tx/0xa5c58d753dc08aac4710e683f463530c966e263f1ac5de61062695d0433f564b) |
-| A Nest launches a collection of finished images, sealed on chain | [`0xc74cad…`](https://web3.okx.com/explorer/xlayer-test/tx/0xc74cadfd75ea38b0e0a1ec4b2b05e0544e290a1dac4ae3ad34a5b186124d0136) |
+| A new Nest opens and mints, authorised by ML-DSA-65 | [`0x9261d6…`](https://web3.okx.com/explorer/xlayer-test/tx/0x9261d6993c319be7185e7eecaff48284986ce3a5dae8e03194dda8a0879a4d37) |
+| It lists the NFT | [`0x43a765…`](https://web3.okx.com/explorer/xlayer-test/tx/0x43a765daa513092399c6759594b5abe4aac061b116299797b8d40943bc4b4a71) |
+| An ordinary wallet pays; the NFT lands in the buyer's new Nest | [`0x43e118…`](https://web3.okx.com/explorer/xlayer-test/tx/0x43e118832b68f4ac0f34081ca89075fb583965a706b59a07a75bf714e31e0e0f) |
+| It is sent to an ordinary wallet and becomes Broken | [`0xcfac54…`](https://web3.okx.com/explorer/xlayer-test/tx/0xcfac54da7e60f5f363084ba22c87c87a4d950fa26e219fa3fd12ef699fa2b897) |
+| The leaked key takes the penguin in its ordinary wallet | [`0xd478dc…`](https://web3.okx.com/explorer/xlayer-test/tx/0xd478dcae618a5579d4fb4d58cabeaebbd9db8be78c36b49af6310327fbc81bee) |
+| The same key on the penguin in the Nest: refused | [`0xa5d7d0…`](https://web3.okx.com/explorer/xlayer-test/tx/0xa5d7d0d1c7022c48e20b649384ec8c8f226780b3820152dafc4eee40871ef123) |
+| A theft with another ML-DSA key: refused | [`0x050938…`](https://web3.okx.com/explorer/xlayer-test/tx/0x050938943960ba3024d1375e55d3db8649f650a3c619945a4709c54d99556d74) |
+| A theft with a copied real signature: refused | [`0x1c21da…`](https://web3.okx.com/explorer/xlayer-test/tx/0x1c21da4f690a8e3c6561bbd173f3988a4e178e274bef6c14837362a86d5d19a1) |
+| A Nest creates a collection of finished images | [`0x0fbc80…`](https://web3.okx.com/explorer/xlayer-test/tx/0x0fbc8014e951d180ca1eff023094896babbcfa330d6c46a43741c9bbefe1e881) |
+| The SLH-DSA recovery key starts a recovery | [`0x2110e5…`](https://web3.okx.com/explorer/xlayer-test/tx/0x2110e5fd5f4b36b8962557fb15147e6d8eb6a3cb619881f44661e34b8ce778ee) |
 
 These are our own test run, not users. X Layer's register of post-quantum accounts and PQSBT exist only on mainnet, so on testnet those two doors stay closed.
 
