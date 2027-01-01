@@ -1,5 +1,7 @@
 # Qwaddle
 
+English · [中文](README.zh.md)
+
 **NFTs that a stolen wallet key can't move.** A launchpad and marketplace on X Layer where every collection starts, trades and earns under post-quantum signatures that X Layer itself checks.
 
 [![ci](https://github.com/furkan3152/qwaddle-x/actions/workflows/ci.yml/badge.svg)](https://github.com/furkan3152/qwaddle-x/actions/workflows/ci.yml) ![X Layer](https://img.shields.io/badge/X%20Layer-testnet%201952-1f6feb) [![MIT](https://img.shields.io/badge/licence-MIT-2ea043)](LICENSE)
