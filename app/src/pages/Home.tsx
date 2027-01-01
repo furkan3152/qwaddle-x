@@ -1,31 +1,27 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ActivityTable } from "../components/Activity";
 import { Button, ButtonLink } from "../components/Button";
 import { Icon, type IconName } from "../components/Icon";
-import { CollectionAvatar, CollectionImg, colLink, int, LoadError, NftCard, okb, useLoad } from "../components/kit";
+import { CollectionAvatar, CollectionImg, colLink, int, LoadError, NftCard, okb, TokenImg, useLoad } from "../components/kit";
+import { BuyDialog, type Wanted } from "../components/Buy";
+import { Sparkline, Table, Td, Th } from "../components/Data";
 import { MintBox } from "../components/MintBox";
-import { Badge, EmptyState, Kicker, SectionHead, Skeleton, Stat, Ticker } from "../components/parts";
+import { Badge, EmptyState, Kicker, SectionHead, Seg, Skeleton, SkeletonRows, Stat, Ticker } from "../components/parts";
 import { Qelvin } from "../components/Qelvin";
-import { activity, collections, heist, listings, same, tokens, totals, type Collection } from "../lib/data";
+import { collections, heist, listings, same, tokens, totals, type Collection } from "../lib/data";
+import { SearchBox } from "../components/Search";
+import { market, rows, type Market, type Range } from "../lib/market";
 import { door } from "../lib/passes";
 import { useApp } from "../state";
 
-/** What is for sale now: the newest six, and the lowest price of each collection. */
-async function market(cols: Collection[]) {
-  const live = await listings(200);
-  const floors = new Map<string, bigint>();
-  for (const l of live) {
-    const k = l.collection.toLowerCase();
-    if (!floors.has(k) || l.price < floors.get(k)!) floors.set(k, l.price);
-  }
-  const fresh = await Promise.all(
-    live.filter((l) => cols.some((c) => same(c.address, l.collection))).slice(0, 6).map(async (l) => {
-      const col = cols.find((c) => same(c.address, l.collection))!;
-      const [token] = await tokens(col, l.tokenId, l.tokenId);
-      return { l, col, token: token! };
-    }),
-  );
-  return { floors, fresh };
+/** The newest six for sale, with what their cards need. */
+async function fresh(cols: Collection[]) {
+  const live = (await listings(60)).filter((l) => cols.some((c) => same(c.address, l.collection))).slice(0, 6);
+  return Promise.all(live.map(async (listing) => {
+    const col = cols.find((c) => same(c.address, listing.collection))!;
+    const [token] = await tokens(col, listing.tokenId, listing.tokenId);
+    return { listing, col, token: token! };
+  }));
 }
 
 function Hero({ col }: { col?: Collection }) {
@@ -58,20 +54,69 @@ const STEPS: { icon: IconName; title: string; text: string }[] = [
   { icon: "tag", title: "Trade safely", text: "Listing, selling and sending all need that key. Buyers can pay from any wallet." },
 ];
 
+/** The first three pieces side by side, or the collection's face while there are fewer. */
+function Cover({ col }: { col: Collection }) {
+  const { data } = useLoad(() => tokens(col, 1, Math.min(3, col.totalMinted)), [col.address, Math.min(3, col.totalMinted)]);
+  const drawn = data?.filter((t) => t.seed) ?? [];
+  return drawn.length === 3 ? <div className="x-trio">{drawn.map((t) => <TokenImg key={t.id} col={col.address} token={t} />)}</div> : <CollectionImg col={col.address} />;
+}
+
+const mintPrice = (c: Collection) => {
+  const wei = door(c) === "early" ? c.terms.earlyPrice : c.terms.publicPrice;
+  return wei ? `${okb(wei)} OKB` : "Free";
+};
+
+function Trending({ figures }: { figures?: Market }) {
+  const [by, setBy] = useState<"trending" | "volume">("trending");
+  const [range, setRange] = useState<Range>("7d");
+  const table = useMemo(() => (figures ? rows(figures, range, by) : undefined), [figures, range, by]);
+  return (
+    <section className="section" aria-labelledby="trend">
+      <SectionHead id="trend" kicker={<Kicker>Market</Kicker>} title="Trending collections" actions={
+        <>
+          <Seg label="Order" value={by} onChange={setBy} options={[{ value: "trending", label: "Trending" }, { value: "volume", label: "Top volume" }]} />
+          <Seg label="Period" value={range} onChange={setRange} options={[{ value: "24h", label: "24h" }, { value: "7d", label: "7d" }, { value: "all", label: "All" }]} />
+        </>} />
+      <div className="panel x-trend">
+        {!table ? <SkeletonRows rows={4} /> : (
+          <Table caption="Collections by activity">
+            <thead><tr><Th>Collection</Th><Th num>Floor</Th><Th num>Volume</Th><Th num hideM>Sales</Th><Th num hideM>Mints</Th><Th num hideM>Owners</Th><Th num hideT>Items</Th><Th num hideT>Listed</Th><Th num hideT>Last 7 days</Th></tr></thead>
+            <tbody>
+              {table.map((r, i) => (
+                <tr key={r.col.address}>
+                  <Td><div className="coll-cell"><span className="idx num">{i + 1}</span><a href={`#${colLink(r.col.address)}`}><CollectionAvatar col={r.col.address} /><b className="truncate">{r.col.name}</b>{r.col.isGenesis && <Badge tone="gold">By Qwaddle</Badge>}</a></div></Td>
+                  <Td num>{r.floor === null ? <span className="faint">—</span> : <b>{okb(r.floor)} OKB</b>}</Td>
+                  <Td num>{r.volume ? <b>{okb(r.volume)} OKB</b> : <span className="faint">—</span>}</Td>
+                  <Td num hideM>{int(r.sales)}</Td><Td num hideM>{int(r.mints)}</Td><Td num hideM>{int(r.owners)}</Td>
+                  <Td num hideT>{int(r.col.totalMinted)}</Td><Td num hideT>{int(r.listed)}</Td>
+                  <Td num hideT>{r.week.some(Boolean) ? <Sparkline values={r.week} label={`Mints and sales on each of the last seven days: ${r.week.join(", ")}`} /> : <span className="faint">Quiet</span>}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function Home() {
-  const { deploymentError } = useApp();
+  const { deploymentError, saved } = useApp();
   // Each part loads and fails on its own, so a slow answer never holds back the mint box.
   const { data: cols, error, retry } = useLoad(() => collections(), [], 20_000);
   const { data: h } = useLoad(heist, [], 20_000);
   const { data: sums } = useLoad(totals, [], 20_000);
-  const { data: acts } = useLoad(() => activity(0, 8), [], 20_000);
-  const { data: sale } = useLoad(async () => (cols ? market(cols) : undefined), [cols?.length], 20_000);
+  const { data: figures } = useLoad(async () => (cols ? market(cols) : undefined), [cols?.length], 30_000);
+  const { data: sale } = useLoad(async () => (cols ? fresh(cols) : undefined), [cols?.length], 20_000);
+  const [wanted, setWanted] = useState<Wanted | null>(null);
+  const acts = figures?.acts.slice(0, 8);
   const byAddress = useMemo(() => new Map(cols?.map((c) => [c.address.toLowerCase(), c])), [cols]);
   // Only our own collection may stand here: this is where visitors press Mint first.
   const genesis = cols?.find((c) => c.isGenesis);
   if (deploymentError) return <div className="page"><EmptyState as="h1" title="Not open here yet" pose="sleep">{deploymentError}</EmptyState></div>;
   return (
     <div className="page home">
+      <SearchBox className="home-search" />
       {error && !cols && <LoadError error={error} retry={retry} />}
       <div className="hm-top x-top">
         <Hero col={genesis} />
@@ -79,6 +124,7 @@ export function Home() {
           <a className="panel x-heist-card" href="#/heist">
             <Kicker tone="gold">The heist</Kicker>
             <h2 className="h-md">Here is a private key. Steal the penguin</h2>
+            <p className="muted small">One key, two identical penguins. The one in its ordinary wallet is gone in a click. The one in the Nest stays.</p>
             <div className="x-heist-row">
               <Qelvin pose="shield" size={120} />
               <div>
@@ -100,6 +146,42 @@ export function Home() {
         </aside>
       </div>
 
+      <Trending figures={figures} />
+
+      <section className="section" aria-labelledby="cols">
+        <SectionHead id="cols" kicker={<Kicker>Launchpad</Kicker>} title="Minting now" actions={<ButtonLink to="/create" size="sm" icon="sparkle">Launch yours</ButtonLink>} />
+        <div className="x-cols">
+          {cols?.filter((c) => c.totalMinted < c.maxSupply && door(c) !== "closed").slice(0, 8).map((c) => (
+            <a key={c.address} className="hm-dcard px-frame" href={`#${colLink(c.address)}`}>
+              <div className="hm-dcard-cov x-cov"><Cover col={c} /></div>
+              <div className="hm-dcard-bd">
+                <div className="row"><CollectionAvatar col={c.address} size={40} /><b className="hm-dcard-nm truncate">{c.name}</b>{door(c) === "soon" ? <Badge tone="soon">Soon</Badge> : <Badge tone="live">Live</Badge>}</div>
+                <div className="hm-dcard-ft">
+                  <span>Minted <b className="num">{int(c.totalMinted)} / {int(c.maxSupply)}</b></span>
+                  <span className="r">Price <b className="num">{mintPrice(c)}</b></span>
+                </div>
+              </div>
+            </a>
+          )) ?? Array.from({ length: 3 }, (_, i) => <Skeleton key={i} h={220} />)}
+          {cols && cols.length < 3 && (
+            <a className="hm-dcard px-frame x-yours" href="#/create"><Qelvin pose="think" size={80} /><b>Your community's collection</b><span className="muted small">Drop your images, let your token's holders in first, earn from every sale.</span></a>
+          )}
+        </div>
+      </section>
+
+      {!!sale?.length && (
+        <section className="section" aria-labelledby="fresh">
+          <SectionHead id="fresh" kicker={<Kicker>Marketplace</Kicker>} title="Freshly listed" />
+          <div className="grid-cards cols-6">
+            {sale.map(({ listing, col, token }, i) => (
+              <NftCard key={String(listing.id)} col={col} token={token} price={listing.price} index={i}
+                action={same(listing.seller, saved?.nest) ? undefined : <button type="button" onClick={() => setWanted({ col, token, listing, name: `${col.name} #${token.id}` })}>Buy now</button>} />
+            ))}
+          </div>
+        </section>
+      )}
+      <BuyDialog wanted={wanted} close={() => setWanted(null)} />
+
       <section className="section hm-band px-frame x-band" aria-labelledby="how">
         <div className="hm-band-intro">
           <div className="hm-band-guard"><Qelvin pose="shield" size={120} /></div>
@@ -116,34 +198,6 @@ export function Home() {
           ))}
         </ol>
       </section>
-
-      <section className="section" aria-labelledby="cols">
-        <SectionHead id="cols" kicker={<Kicker>Launchpad</Kicker>} title="Collections" actions={<ButtonLink to="/create" size="sm" icon="sparkle">Launch yours</ButtonLink>} />
-        <div className="x-cols">
-          {cols?.map((c) => (
-            <a key={c.address} className="hm-dcard px-frame" href={`#${colLink(c.address)}`}>
-              <div className="hm-dcard-cov x-cov"><CollectionImg col={c.address} /></div>
-              <div className="hm-dcard-bd">
-                <div className="row"><CollectionAvatar col={c.address} size={40} /><b className="hm-dcard-nm">{c.name}</b></div>
-                <div className="hm-dcard-ft">
-                  <span>Minted <b className="num">{int(c.totalMinted)} / {int(c.maxSupply)}</b></span>
-                  <span className="r">Floor <b className="num">{sale?.floors.has(c.address.toLowerCase()) ? `${okb(sale.floors.get(c.address.toLowerCase())!)} OKB` : "—"}</b></span>
-                </div>
-              </div>
-            </a>
-          )) ?? Array.from({ length: 3 }, (_, i) => <Skeleton key={i} h={220} />)}
-          {cols && cols.length < 3 && (
-            <a className="hm-dcard px-frame x-yours" href="#/create"><Qelvin pose="think" size={80} /><b>Your community's collection</b><span className="muted small">Drop your images, let your token's holders in first, earn from every sale.</span></a>
-          )}
-        </div>
-      </section>
-
-      {!!sale?.fresh.length && (
-        <section className="section" aria-labelledby="fresh">
-          <SectionHead id="fresh" kicker={<Kicker>Marketplace</Kicker>} title="Freshly listed" />
-          <div className="grid-cards cols-6">{sale.fresh.map((f, i) => <NftCard key={String(f.l.id)} col={f.col} token={f.token} price={f.l.price} index={i} />)}</div>
-        </section>
-      )}
 
       <section className="section" aria-labelledby="acts">
         <SectionHead id="acts" kicker={<Kicker>Live</Kicker>} title="Latest activity" />

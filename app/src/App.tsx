@@ -11,6 +11,7 @@ import { useRoute, type Route } from "./router";
 
 const CollectionPage = lazy(() => import("./pages/Collection").then((m) => ({ default: m.CollectionPage })));
 const ItemPage = lazy(() => import("./pages/Item").then((m) => ({ default: m.ItemPage })));
+const ProfilePage = lazy(() => import("./pages/Profile").then((m) => ({ default: m.ProfilePage })));
 const NestPage = lazy(() => import("./pages/Nest").then((m) => ({ default: m.NestPage })));
 const CreatePage = lazy(() => import("./pages/Create").then((m) => ({ default: m.CreatePage })));
 const HeistPage = lazy(() => import("./pages/Heist").then((m) => ({ default: m.HeistPage })));
@@ -18,13 +19,13 @@ const StatsPage = lazy(() => import("./pages/Stats").then((m) => ({ default: m.S
 const CheckPage = lazy(() => import("./pages/Check").then((m) => ({ default: m.CheckPage })));
 
 const TITLES: Record<Route["page"], string> = {
-  explore: "Quantum-protected NFTs on X Layer", collection: "Collection", item: "NFT", create: "Launch a collection", nest: "My Nest",
+  explore: "Quantum-protected NFTs on X Layer", collection: "Collection", item: "NFT", create: "Launch a collection", nest: "My Nest", profile: "Account",
   heist: "Steal this penguin", stats: "What other people did here", check: "Is my wallet quantum-safe?", notfound: "Not found",
 };
 
 export function App() {
   const r = useRoute();
-  const key = r.page === "collection" ? r.address : r.page === "item" ? `${r.address}/${r.id}` : r.page;
+  const key = r.page === "collection" || r.page === "profile" ? r.address : r.page === "item" ? `${r.address}/${r.id}` : r.page;
   useEffect(() => { document.title = r.page === "explore" ? `Qwaddle: ${TITLES.explore}` : `${TITLES[r.page]} · Qwaddle`; }, [r.page]);
   // A new page starts at its top for keyboards and screen readers too.
   const first = useRef(true);
@@ -43,6 +44,7 @@ export function App() {
             {r.page === "explore" && <Home />}
             {r.page === "collection" && <CollectionPage address={r.address} />}
             {r.page === "item" && <ItemPage address={r.address} id={r.id} />}
+            {r.page === "profile" && <ProfilePage address={r.address} />}
             {r.page === "nest" && <NestPage />}
             {r.page === "create" && <CreatePage />}
             {r.page === "heist" && <HeistPage />}

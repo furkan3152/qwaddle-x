@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Address } from "viem";
 import { explain } from "../lib/chain";
-import { explorerAddress } from "../lib/config";
 import { book, cover, picture, tokenName, type Book } from "../lib/books";
 import type { Collection, History, Holder, Token } from "../lib/data";
 import { okbExact } from "../lib/money";
@@ -14,6 +13,7 @@ export { okb, okbExact } from "../lib/money";
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export const int = (n: number | bigint) => Number(n).toLocaleString("en-US");
 export const colLink = (a: Address) => `/c/${a}`;
+export const profileLink = (a: Address) => `/u/${a}`;
 export const itemLink = (a: Address, id: number) => `/c/${a}/${id}`;
 
 export function ago(time: number) {
@@ -133,12 +133,10 @@ export function HolderMark({ kind }: { kind?: Holder }) {
 }
 
 export function Addr({ a, mine }: { a: Address; mine?: boolean }) {
-  const link = explorerAddress(a);
-  const body = <span className="mono">{mine ? "You" : short(a)}</span>;
-  return link ? <a className="x-addr" href={link} target="_blank" rel="noreferrer noopener" title={a}>{body}</a> : <span title={a}>{body}</span>;
+  return <a className="x-addr" href={`#${mine ? "/nest" : profileLink(a)}`} title={a}><span className="mono">{mine ? "You" : short(a)}</span></a>;
 }
 
-export function NftCard({ col, token, price, action, index }: { col: Pick<Collection, "address" | "name" | "isGenesis">; token: Token; price?: bigint | null; action?: ReactNode; index?: number }) {
+export function NftCard({ col, token, price, lastSale, rank, action, index, inside }: { col: Pick<Collection, "address" | "name" | "isGenesis">; token: Token; price?: bigint | null; lastSale?: bigint; rank?: number; action?: ReactNode; index?: number; /** On the collection's own page, where its name would only repeat. */ inside?: boolean }) {
   const own = tokenName(col.name, token.id, useBook(col.address) ?? undefined, token);
   return (
     <article className={`card ${index !== undefined ? "rise" : ""}`} style={index !== undefined ? { ["--i" as string]: Math.min(index, 12) } : undefined}>
@@ -148,8 +146,9 @@ export function NftCard({ col, token, price, action, index }: { col: Pick<Collec
           {token.history !== "unbroken" && <div className="corner"><span className={`badge x-mark ${HISTORY[token.history].cls}`}>{HISTORY[token.history].word}</span></div>}
         </div>
         <div className="meta">
-          <div className="nm"><span>{own === `${col.name} #${token.id}` ? `#${token.id}` : own} <small className={col.isGenesis ? "x-by" : "faint"}>{col.name}{col.isGenesis && " ✓"}</small></span></div>
+          <div className="nm"><span>{own === `${col.name} #${token.id}` ? `#${token.id}` : own} {!inside && <small className={col.isGenesis ? "x-by" : "faint"}>{col.name}{col.isGenesis && " ✓"}</small>}</span>{rank && <span className={`rank ${rank <= 10 ? "top" : ""}`} title="Rarity rank among those minted">#{int(rank)}</span>}</div>
           {price === undefined ? null : price === null ? <div className="pr na">Not listed</div> : <div className="pr">{okbExact(price)}<small>OKB</small></div>}
+          {lastSale !== undefined && <div className="ls">Last sale {okbExact(lastSale)} OKB</div>}
         </div>
       </a>
       {action && <div className="qb">{action}</div>}

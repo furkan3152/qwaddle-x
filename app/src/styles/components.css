@@ -16,9 +16,9 @@
  *   --sh / --shh   inner bottom bevel colour / height (buttons press into it)
  * Add .px-frame to any element to give it the same frame.
  */
-:where(.btn, .icon-btn, .chip, .badge, .panel, .card, .callout, .kv, .input, .select select,
+:where(.btn, .icon-btn, .chip, .badge, .rank, .thumb, .kbd, .panel, .card, .callout, .kv, .input, .select select,
   .stepper, .seg, .search, .acct, .menu, .tip, .modal, .sheet, .toast, .check input,
-  .cavatar:not(.round), .progress, .px-frame) {
+  .cavatar:not(.round), .progress, .cp-opts button, .px-frame) {
   --fr: var(--frame-1);
   --frt: initial;
   --edge: var(--ink);
