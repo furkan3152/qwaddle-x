@@ -8,12 +8,12 @@
 
 ## One minute
 
-1. Open the site's **Heist** page. The wallet's private key is printed on it. Try to take the penguin; no wallet needed.
-2. Follow your refused attempt to the explorer.
+1. Open the site's **Heist** page and press **Use the key on both**. One leaked key, two penguins: the one in the ordinary wallet is stolen, the one in the Nest is not. No wallet needed.
+2. Follow both transactions to the explorer.
 
 ## Five minutes
 
-1. Press **Mint**. A fingerprint or a password opens your Nest on the way.
+1. Press **Mint for free**. A fingerprint or a password opens your Nest on the way.
 2. On your NFT's page, ask X Layer to check its birth signature, then change one bit.
 3. Drop a few images into **Create** and launch a collection.
 4. Run the proof. Node 22, no wallet, no key:
@@ -43,8 +43,8 @@ Our account code runs here against X Layer mainnet's real precompiles, policy an
 | Criterion | What we bring | Check it |
 | --- | --- | --- |
 | Commercialization | Token communities launch for their own holders; collectors hold for years. 2.5% of paid mints and 1% of sales, taken in the contract, fixed for ever | [`Qwaddle.sol`](contracts/src/Qwaddle.sol) · [Who pays](README.md#who-it-is-for-and-who-pays) |
-| Users and on-chain activity | Nothing to install or buy before the first mint. A counter reads what others did from the chain and leaves our accounts out | `npm run usage` · [`usage.ts`](contracts/scripts/usage.ts) |
-| Post-quantum integration | Both precompiles, OKX's SDK, OKX's post-quantum accounts, `EoaPolicy` and PQSBT, each doing a job | [Table](README.md#post-quantum-integration) · [`Nest.sol`](contracts/src/pq/Nest.sol) · [`XLayerAccounts.sol`](contracts/src/pq/XLayerAccounts.sol) |
+| Users and on-chain activity | Nothing to install or buy before the first mint. A penguin that stays Unbroken for a day brings a free chick, and creators can launch for the holders of any collection here. A public page counts what others did and leaves our accounts out | **Numbers**, at the foot of the site · `npm run usage` · [our accounts](contracts/our-accounts.json) |
+| Post-quantum integration | Both precompiles, OKX's SDK, OKX's post-quantum accounts, `EoaPolicy` and PQSBT, each doing a job. Any contract can call the same check | [Table](README.md#post-quantum-integration) · [`Nest.sol`](contracts/src/pq/Nest.sol) · [`XLayerAccounts.sol`](contracts/src/pq/XLayerAccounts.sol) |
 | Completeness and experience | Launch, mint, list, buy, send, recover and the heist work end to end | [CI](https://github.com/furkan3152/qwaddle-x/actions) · [`flow.mjs`](app/e2e/flow.mjs) walks it all in a browser |
 
 ## Facts

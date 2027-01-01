@@ -66,6 +66,9 @@ const cursor = () => addEventListener("DOMContentLoaded", () => {
   const c = document.createElement("div");
   c.style.cssText = "position:fixed;z-index:2147483647;left:-40px;top:0;width:22px;height:22px;margin:-11px;border-radius:50%;background:#ffb84d88;border:2px solid #fff;pointer-events:none";
   document.documentElement.append(c);
+  const hide = document.createElement("style"); // the recovery code of a real account
+  hide.textContent = ".x-code{filter:blur(7px)}";
+  document.documentElement.append(hide);
   addEventListener("mousemove", (e) => { c.style.left = `${e.clientX}px`; c.style.top = `${e.clientY}px`; }, true);
   addEventListener("mousedown", () => c.animate([{ transform: "scale(1)" }, { transform: "scale(.55)" }, { transform: "scale(1)" }], 260), true);
 });
@@ -136,20 +139,18 @@ await say("If someone gets your wallet's key, they take every NFT in it.", "只�
 const ann = await visitor(false);
 await ann.open("/heist");
 await ann.page.locator(".x-method").first().waitFor();
+await ann.page.locator(".x-twin img").nth(1).waitFor();
 await rest(1500);
-await say("Not these. This wallet's private key is public. It opened the account that holds this penguin.", "这里不行。这个钱包的私钥是公开的，正是它创建了持有这只企鹅的账户。");
 await film(ann.page);
+await say("This private key is public. One penguin sits in its ordinary wallet, the twin in a Nest on Qwaddle.", "这把私钥是公开的。一只企鹅在它的普通钱包里，另一只在 Qwaddle 的 Nest 账户里。");
 await rest(1500);
-await say("Let's steal it with the leaked key.", "用泄露的私钥来偷它。");
-await ann.click(ann.page.locator(".x-method").nth(0));
+await say("Use the key on both.", "用它同时去偷这两只。");
+await ann.click("Use the key on both");
 await fast(() => ann.page.locator(".x-answer.refused").waitFor());
-await say(`Refused, in a real transaction on ${NET}. The account only obeys a post-quantum signature.`, "被拒绝了，这是一笔真实的链上交易。该账户只听从抗量子签名。");
+await say(`The wallet's penguin is gone. The Nest refused. Both are real transactions on ${NET}.`, "钱包里的企鹅被偷走了，Nest 拒绝了。两笔都是真实的链上交易。");
+await rest(1800);
+await say("The Nest obeys only ML-DSA-65, a post-quantum signature that X Layer itself checks.", "Nest 只听从 ML-DSA-65，一种由 X Layer 自己验证的抗量子签名。");
 await rest(1500);
-await say("Even a real signature, copied from the chain, does not work twice.", "即使从链上复制一份真实签名，也不能再用一次。");
-await ann.click(ann.page.locator(".x-method").nth(2));
-await fast(() => ann.page.locator(".x-answer.refused", { hasText: /./ }).waitFor().then(() => rest(6000)));
-await ann.look(".x-answer");
-await rest(2200);
 
 await ann.open("/");
 await ann.page.getByRole("button", { name: "Mint for free" }).waitFor();
@@ -160,8 +161,12 @@ await newNest(ann);
 await say("The device makes an ML-DSA-65 key. X Layer's own precompile checks its signature, and only then the NFT exists.", "设备生成 ML-DSA-65 密钥，由 X Layer 原生预编译合约验证签名后，NFT 才会铸造。");
 await fast(async () => { await ann.page.getByText(/^#\d+ is yours$/).waitFor(); await ann.page.locator(".x-drawn img").waitFor(); });
 await ann.look(".x-won");
-await rest(2200);
-await ann.click("See its proof");
+await rest(1200);
+await say("Keep it in the Nest for a day, and a free chick hatches for you.", "在 Nest 里保留一天，就会免费孵出一只小企鹅。");
+await rest(800);
+await ann.click("See my NFT");
+await ann.page.locator(".x-birth").waitFor();
+await ann.look(".x-birth");
 await say("Every NFT keeps its birth signature. Ask X Layer to check it again: accepted.", "每个 NFT 都保留它的诞生签名。让 X Layer 再验证一次：通过。");
 await ann.click("Ask X Layer");
 await ann.page.locator(".x-birth .x-stamp", { hasText: "Accepted" }).waitFor();
@@ -225,6 +230,8 @@ if (await topUp.count()) {
 }
 await say("The images are stored whole on X Layer, and sealed. Nobody can change them later, not even us.", "图片完整存储在 X Layer 上并封存。之后没有人能更改，包括我们。");
 await bob.click("Launch on X Layer");
+await rest(2200);
+await bob.click("Launch now");
 await fast(async () => { await bob.page.waitForURL(/#\/c\/0x/); await bob.page.getByRole("button", { name: "Mint for free" }).waitFor(); await rest(2500); });
 await rest(3000);
 
