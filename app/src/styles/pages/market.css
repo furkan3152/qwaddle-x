@@ -535,3 +535,28 @@
   .x-profile .x-nest-stats { margin-left: 0; }
 }
 .cp-main { min-height: 60vh; }
+
+/* the heist on the home page: the same penguin twice, and what became of each */
+.x-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); width: 100%; margin: auto 0; }
+.x-pair figure { margin: 0; min-width: 0; }
+.x-pair .x-pic { display: block; aspect-ratio: 1; overflow: hidden; background: var(--night-3); box-shadow: 0 0 0 2px var(--danger-edge); }
+.x-pair .good .x-pic { box-shadow: 0 0 0 2px var(--aurora-edge); }
+.x-pair figcaption { display: flex; flex-direction: column; margin-top: 10px; font-size: var(--fs-13); color: var(--text-2); }
+.x-pair b { font-size: var(--fs-16); color: var(--danger); }
+.x-pair .good b { color: var(--aurora); }
+@media (max-width: 639px) { /* the market first; the story and the totals after it */
+  .home { display: flex; flex-direction: column; }
+  .home > *, .hm-top > *, .x-side > * { order: 1; }
+  .home .x-top, .home .x-side { display: contents; }
+  .x-side > .x-heist-card { order: 2; margin-top: var(--section-gap); }
+  .hm-band { order: 3; }
+  .x-side > .x-totals { order: 4; grid-template-columns: repeat(4, auto); margin-top: var(--section-gap); padding: var(--s-4); gap: var(--s-3); }
+  .home > section[aria-labelledby="acts"] { order: 5; }
+  /* rows to swipe, as on every marketplace */
+  .home .x-cols, .home .grid-cards { display: flex; gap: var(--s-4); margin: 0 calc(-1 * var(--gutter)); padding: 2px var(--gutter) 10px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: var(--gutter); scrollbar-width: none; }
+  .home .x-cols::-webkit-scrollbar, .home .grid-cards::-webkit-scrollbar { display: none; }
+  .home .x-cols > * { flex: 0 0 270px; scroll-snap-align: start; }
+  .home .grid-cards > * { flex: 0 0 170px; scroll-snap-align: start; }
+}
+.x-cov > .art { object-fit: contain; }
+.home .x-cov > .art { height: 150px; object-fit: contain; object-position: center; }

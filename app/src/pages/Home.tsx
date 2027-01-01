@@ -37,8 +37,8 @@ function Hero({ col }: { col?: Collection }) {
         <Kicker tone="gold">Quantum-safe NFTs on X Layer</Kicker>
         <h1 id="hero" className="t-brand-xl hm-hero-title x-title">NFTs a stolen wallet key can't move</h1>
         <p className="hm-hero-desc x-desc">
-          If someone steals your wallet key, they take every NFT in it. Here your NFT sits in a Nest: an account that opens only
-          with a new kind of key, made on your device. Even a future quantum computer is not expected to break it.
+          Your NFT lives in a Nest, an account with no wallet key to steal. It opens with a quantum-safe key made on your device,
+          and X Layer checks every signature.
         </p>
         {col ? <MintBox col={col} className="hm-mintbox" /> : (
           <div className="hm-mintbox panel"><Skeleton w="60%" h={26} /><Skeleton h={8} style={{ margin: "18px 0" }} /><Skeleton h={48} radius={0} /></div>
@@ -105,6 +105,7 @@ export function Home() {
   // Each part loads and fails on its own, so a slow answer never holds back the mint box.
   const { data: cols, error, retry } = useLoad(() => collections(), [], 20_000);
   const { data: h } = useLoad(heist, [], 20_000);
+  const { data: thief } = useLoad(async () => (h ? (await tokens({ address: h.collection, totalMinted: h.tokenId }, h.tokenId, h.tokenId))[0] : undefined), [h?.tokenId]);
   const { data: sums } = useLoad(totals, [], 20_000);
   const { data: figures } = useLoad(async () => (cols ? market(cols) : undefined), [cols?.length], 30_000);
   const { data: sale } = useLoad(async () => (cols ? fresh(cols) : undefined), [cols?.length], 20_000);
@@ -123,25 +124,19 @@ export function Home() {
         <aside className="x-side">
           <a className="panel x-heist-card" href="#/heist">
             <Kicker tone="gold">The heist</Kicker>
-            <h2 className="h-md">Here is a private key. Steal the penguin</h2>
-            <p className="muted small">One key, two identical penguins. The one in its ordinary wallet is gone in a click. The one in the Nest stays.</p>
-            <div className="x-heist-row">
-              <Qelvin pose="shield" size={120} />
-              <div>
-                <div className="x-big num">{h ? <Ticker value={h.attempts} /> : "…"}</div>
-                <div className="muted small">attempts to steal its penguin</div>
-                <div className={`x-big num ${h && !h.winner ? "ok" : ""}`}>{h ? (h.winner ? "1" : "0") : "…"}</div>
-                <div className="muted small">worked</div>
-              </div>
+            <h2 className="h-md">One stolen key, two penguins</h2>
+            <div className="x-pair">
+              <figure className="bad"><span className="x-pic">{h && <TokenImg col={h.collection} token={thief} />}</span><figcaption>Ordinary wallet<b>{h?.twin ? <>Stolen <Ticker value={h.twin.taken} />×</> : "Stolen"}</b></figcaption></figure>
+              <figure className="good"><span className="x-pic">{h && <TokenImg col={h.collection} token={thief} />}</span><figcaption>Nest<b>{h?.winner ? "Stolen" : "Still there"}</b></figcaption></figure>
             </div>
-            <span className="btn secondary sm">Try to steal it <Icon name="arrow" /></span>
+            <span className="btn secondary">Use the key yourself <Icon name="arrow" /></span>
           </a>
           <div className="panel x-totals" aria-label="Totals, read from X Layer">
             <Stat label="Nests opened" value={sums ? <Ticker value={sums.nests} /> : "…"} size="sm" />
             <Stat label="NFTs minted" value={sums ? <Ticker value={sums.mints} /> : "…"} size="sm" />
             <Stat label="Sales" value={sums ? <Ticker value={sums.sales} /> : "…"} size="sm" />
             <Stat label="Volume" value={sums ? okb(sums.volume) : "…"} unit="OKB" size="sm" />
-            <a className="link small x-more-stats" href="#/stats">How much of it is other people?</a>
+            <a className="link small x-more-stats" href="#/stats">The same without our own tests</a>
           </div>
         </aside>
       </div>

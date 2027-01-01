@@ -47,7 +47,6 @@
 .x-heist-card { --fr: var(--gold-edge); display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); padding: var(--s-5); color: inherit; }
 .x-heist-card:hover { --fr: var(--gold); }
 .x-heist-card .btn { margin-top: auto; }
-.x-heist-row { display: flex; align-items: center; gap: var(--s-5); margin: auto 0; }
 .x-totals { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4) var(--s-5); padding: var(--s-5); }
 .x-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-5); }
 .x-cov { display: grid; place-items: center; overflow: hidden; background: var(--night-3); }
