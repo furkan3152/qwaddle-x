@@ -1,18 +1,5 @@
-# The site and the small server that pays gas. VITE_* values are public.
-# Passkeys belong to the site's address, so its name must not change once people use it.
+# The small server that pays gas. The site itself is static and lives on Cloudflare Pages at qwaddle.app.
 services:
-  - type: web
-    name: qwaddle-x
-    runtime: static
-    buildCommand: npm ci && npm run build -w app
-    staticPublishPath: app/dist
-    envVars:
-      - { key: VITE_CHAIN_ID, value: "1952" }
-      - { key: VITE_SERVER_URL, value: "https://qwaddle-x-gas.onrender.com" }
-    headers:
-      - { path: /*, name: X-Frame-Options, value: DENY }
-      - { path: /*, name: X-Content-Type-Options, value: nosniff }
-      - { path: /*, name: Referrer-Policy, value: no-referrer }
   - type: web
     name: qwaddle-x-gas
     runtime: node
@@ -22,7 +9,8 @@ services:
     startCommand: npm start -w server
     healthCheckPath: /health
     envVars:
+      - { key: NODE_VERSION, value: "22" }
       - { key: CHAIN_ID, value: "1952" }
       - { key: GAS_SEED, generateValue: true }
-      - { key: ALLOW_ORIGIN, value: "https://qwaddle-x.onrender.com" }
-      - { key: PROXIES, value: "0" } # measure it on the running service before mainnet
+      - { key: ALLOW_ORIGIN, value: "https://qwaddle.app" }
+      - { key: PROXIES, value: "1" } # compare with what /health shows before mainnet
