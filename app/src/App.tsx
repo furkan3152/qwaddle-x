@@ -14,11 +14,12 @@ const ItemPage = lazy(() => import("./pages/Item").then((m) => ({ default: m.Ite
 const NestPage = lazy(() => import("./pages/Nest").then((m) => ({ default: m.NestPage })));
 const CreatePage = lazy(() => import("./pages/Create").then((m) => ({ default: m.CreatePage })));
 const HeistPage = lazy(() => import("./pages/Heist").then((m) => ({ default: m.HeistPage })));
+const StatsPage = lazy(() => import("./pages/Stats").then((m) => ({ default: m.StatsPage })));
 const CheckPage = lazy(() => import("./pages/Check").then((m) => ({ default: m.CheckPage })));
 
 const TITLES: Record<Route["page"], string> = {
   explore: "Quantum-protected NFTs on X Layer", collection: "Collection", item: "NFT", create: "Launch a collection", nest: "My Nest",
-  heist: "Steal this penguin", check: "Is my wallet quantum-safe?", notfound: "Not found",
+  heist: "Steal this penguin", stats: "What other people did here", check: "Is my wallet quantum-safe?", notfound: "Not found",
 };
 
 export function App() {
@@ -45,6 +46,7 @@ export function App() {
             {r.page === "nest" && <NestPage />}
             {r.page === "create" && <CreatePage />}
             {r.page === "heist" && <HeistPage />}
+            {r.page === "stats" && <StatsPage />}
             {r.page === "check" && <CheckPage address={r.address} />}
             {r.page === "notfound" && <div className="page"><EmptyState as="h1" title="Nothing here" pose="think" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>Qelvin looked everywhere.</EmptyState></div>}
           </div>

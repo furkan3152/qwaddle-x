@@ -21,7 +21,7 @@ const at = json(`../../app/public/deployments/${id}.json`) as Record<string, Add
 at.nest = await createPublicClient({ transport: http(net.rpc) }).readContract({ address: at.nests!, abi: nestFactoryAbi, functionName: "implementation" });
 const CONTRACTS = {
   nests: "pq/NestFactory", nest: "pq/Nest", renderer: "art/PixelRenderer", layers: "art/Layers", gallery: "art/Gallery",
-  remote: "art/Remote", implementation: "nft/Collection", qwaddle: "Qwaddle", market: "market/Market", heist: "Heist",
+  remote: "art/Remote", implementation: "nft/Collection", qwaddle: "Qwaddle", market: "market/Market", heist: "Heist", twin: "Twin",
 };
 
 let failed = 0;

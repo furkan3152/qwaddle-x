@@ -1,12 +1,12 @@
 import { executeDigest, mainKeyFrom, signMain } from "@qwaddle/nest";
-import { heistAbi, nestAbi } from "@qwaddle/nest/abi";
-import { BaseError, encodeFunctionData, type Address, type Hex } from "viem";
+import { heistAbi, nestAbi, twinAbi } from "@qwaddle/nest/abi";
+import { BaseError, encodeAbiParameters, encodeFunctionData, keccak256, parseAbiParameters, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Icon, type IconName } from "../components/Icon";
 import { Addr, ago, int, itemLink, LoadError, okb, short, TokenImg, useLoad } from "../components/kit";
-import { Callout, CopyAddress, EmptyState, Kicker, SectionHead, Skeleton, Stat, Ticker } from "../components/parts";
+import { Callout, CopyAddress, EmptyState, Kicker, SectionHead, Skeleton, Ticker } from "../components/parts";
 import { Table, Td, Th } from "../components/Data";
 import { explain, reader, waitFor } from "../lib/chain";
 import { CHAIN_ID, explorerTx } from "../lib/config";
@@ -17,7 +17,7 @@ import { ShareOnX } from "../components/Share";
 import { useApp } from "../state";
 
 const METHODS: { icon: IconName; title: string; text: string }[] = [
-  { icon: "wallet", title: "Use the leaked wallet key", text: "Sign with the private key above. For an ordinary NFT this is all a thief needs." },
+  { icon: "wallet", title: "Use the leaked wallet key", text: "One key, two penguins. It takes the one in the ordinary wallet. Then it tries the one in the Nest." },
   { icon: "key", title: "Bring my own quantum key", text: "Make a fresh ML-DSA-65 key and sign perfectly well, just not as the owner." },
   { icon: "copy", title: "Reuse a real signature", text: "Take a signature this Nest truly made once, from the public chain, and attach it to the theft." },
 ];
@@ -31,6 +31,8 @@ interface Answer {
   valid: boolean | null;
   tx: Transaction;
   hash?: Hex;
+  /** The leaked key on the twin in the ordinary wallet: it works, every time. */
+  twin?: { hash?: Hex };
 }
 
 export function HeistPage() {
@@ -56,11 +58,20 @@ export function HeistPage() {
       const [info, block] = await Promise.all([nestInfo(h.nest, { main: zero, recovery: zero }), reader.getBlock()]);
       const deadline = block.timestamp + 600n;
       const loot = "0x000000000000000000000000000000000000dEaD" as Address;
+      const leaked = privateKeyToAccount(deployment.heistWalletKey!);
+      let twin: Answer["twin"];
+      if (method === 0 && deployment.twin) {
+        const say = encodeAbiParameters(parseAbiParameters("string, uint256, address, address"), ["Take the twin", BigInt(CHAIN_ID), deployment.twin, loot]);
+        const args = [loot, await leaked.signMessage({ message: { raw: keccak256(say) } })] as const;
+        await reader.simulateContract({ address: deployment.twin, abi: twinAbi, functionName: "take", args });
+        const sent = await sponsor({ to: deployment.twin, value: 0n, data: encodeFunctionData({ abi: twinAbi, functionName: "take", args }) });
+        twin = { hash: "hash" in sent ? sent.hash : undefined };
+      }
       const calls = [sendCall(h.collection, h.nest, loot, h.tokenId)];
       const digest = executeDigest(CHAIN_ID, h.nest, calls, info.nonce, deadline);
       let pk: Hex = deployment.heistPublicKey ?? "0x";
       let sig: Hex;
-      if (method === 0) sig = await privateKeyToAccount(deployment.heistWalletKey!).sign({ hash: digest });
+      if (method === 0) sig = await leaked.sign({ hash: digest });
       else if (method === 1) {
         const key = mainKeyFrom(crypto.getRandomValues(new Uint8Array(32)));
         pk = key.publicKey;
@@ -81,7 +92,7 @@ export function HeistPage() {
         stolen = false;
       }
       const free = await sponsor(tx);
-      setAnswer({ method, stolen, valid, tx, hash: "hash" in free ? free.hash : undefined });
+      setAnswer({ method, stolen, valid, tx, twin, hash: "hash" in free ? free.hash : undefined });
       if ("hash" in free) await waitFor(free.hash).then(refresh);
     } catch (e) {
       tell("err", "The attempt did not reach X Layer", explain(e));
@@ -98,26 +109,32 @@ export function HeistPage() {
         <div className="stack loose">
           <Kicker tone="gold">An open invitation</Kicker>
           <h1 className="t-brand-xl x-title">Steal this penguin</h1>
-          <p className="body-lg">A Nest holds this penguin{h?.prize ? <> and <b>{okb(h.prize)} OKB</b></> : ""}. Below is the private key of the wallet that opened it and paid its gas. Take it, and take everything, if you can.</p>
+          <p className="body-lg">This private key belongs to a real wallet. {h?.twin ? "One penguin sits in that wallet. Its twin sits in a Nest the same wallet opened and paid for." : "That wallet opened a Nest, and paid for it, and the Nest holds this penguin."} Take what you can.</p>
           <div className="panel x-leak">
-            <div className="x-leak-k">Private key of the wallet, really</div>
+            <div className="x-leak-k">The wallet's private key, really</div>
             {deployment?.heistWalletKey ? <CopyAddress address={deployment.heistWalletKey} chars={10} label="Copy the private key" /> : <Skeleton h={20} />}
-            <div className="x-leak-k">The Nest</div>
-            {h ? <Addr a={h.nest} /> : <Skeleton h={20} />}
           </div>
-          <p className="hint">Never send money to that wallet. Everyone has its key.</p>
+          <div className="row wrap-row">
+            <Button variant="primary" size="lg" icon="key" loading={trying === 0} disabled={trying !== null || !h || !!h.winner} onClick={() => void attempt(0)}>{h?.twin ? "Use the key on both" : "Use the leaked key"}</Button>
+          </div>
+          <p className="hint">Nothing to install. Never send money to that wallet: everyone has its key.</p>
         </div>
-        <div className="x-heist-art">
-          <a className="x-frame px-frame" href={h ? `#${itemLink(h.collection, h.tokenId)}` : undefined}><TokenImg col={h?.collection ?? "0x"} token={data?.token} /></a>
-          <div className="x-stats panel">
-            <Stat label="Attempts" value={h ? <Ticker value={h.attempts} /> : "…"} />
-            <Stat label="Stolen" value={h ? (h.winner ? "1" : "0") : "…"} />
-          </div>
+        <div className={`x-heist-art ${h?.twin ? "two" : ""}`}>
+          {h?.twin && (
+            <figure className="x-twin">
+              <div className="x-frame px-frame"><TokenImg col={h.collection} token={data?.token} /></div>
+              <figcaption><b>In the ordinary wallet</b><span className="x-big num">{int(h.twin.taken)}</span><span className="muted small">times stolen. We put it back each time</span></figcaption>
+            </figure>
+          )}
+          <figure className="x-twin safe">
+            <a className="x-frame px-frame" href={h ? `#${itemLink(h.collection, h.tokenId)}` : undefined}><TokenImg col={h?.collection ?? "0x"} token={data?.token} /></a>
+            <figcaption><b>In the Nest</b><span className="x-big num ok">{h ? (h.winner ? "1" : "0") : "…"}</span><span className="muted small">times stolen, in {h ? <Ticker value={h.attempts} /> : "…"} attempts</span></figcaption>
+          </figure>
         </div>
       </div>
 
       <section className="section" aria-labelledby="ways">
-        <SectionHead id="ways" title="Pick a method" />
+        <SectionHead id="ways" title="Or try it your way" />
         <div className="x-methods">
           {METHODS.map((m, i) => (
             <button key={m.title} type="button" className="panel x-method" disabled={trying !== null || !h || !!h.winner} onClick={() => void attempt(i)}>
@@ -128,18 +145,30 @@ export function HeistPage() {
         </div>
         <div aria-live="polite" ref={verdict}>
           {answer && (
+            <>
+            {answer.twin && (
+              <div className="panel x-answer took">
+                <div className="x-stamp">Stolen</div>
+                <div className="stack tight">
+                  <b>The penguin in the ordinary wallet: the key was enough.</b>
+                  <span className="muted">This is how NFTs are lost today. One key, and it is gone.</span>
+                  {answer.twin.hash && explorerTx(answer.twin.hash) && <a href={explorerTx(answer.twin.hash)!} target="_blank" rel="noreferrer noopener">See the theft on X Layer <Icon name="ext" size="sm" /></a>}
+                </div>
+              </div>
+            )}
             <div className={`panel x-answer ${answer.stolen ? "" : "refused"}`}>
               <div className="x-stamp">{answer.stolen ? "It worked" : "Refused"}</div>
               <div className="stack tight">
-                <b>{answer.valid === null ? "The Nest obeys only ML-DSA-65. This was an ordinary signature." : answer.valid ? "X Layer's verifier: a valid signature. The Nest: not my key." : "X Layer's verifier: not a signature for this action."}</b>
-                <span className="muted">{["The leaked key is real. It just has no say here.", "You signed correctly, with a key that owns nothing in this Nest.", "It was made for another action, and it fits nothing else."][answer.method]}</span>
+                <b>{answer.valid === null ? "The penguin in the Nest: refused. It obeys only ML-DSA-65." : answer.valid ? "X Layer's verifier: a valid signature. The Nest: not my key." : "X Layer's verifier: not a signature for this action."}</b>
+                <span className="muted">{["Same key, same wallet, same minute. The Nest never gave it any power.", "You signed correctly, with a key that owns nothing in this Nest.", "It was made for another action, and it fits nothing else."][answer.method]}</span>
                 <div className="row wrap-row">
                   {answer.hash ? explorerTx(answer.hash) && <a href={explorerTx(answer.hash)!} target="_blank" rel="noreferrer noopener">Your attempt is on the record <Icon name="ext" size="sm" /></a>
                     : <Button size="sm" onClick={() => void pay("Record the attempt", answer.tx, "Your attempt is on the record.")}>Put it on the public record</Button>}
-                  <ShareOnX text="I had the private key of this wallet and still could not steal its penguin." path="/heist" />
+                  <ShareOnX text="One leaked key, two penguins. I stole the one in the wallet. The one in the Nest would not move." path="/heist" />
                 </div>
               </div>
             </div>
+            </>
           )}
         </div>
         <Callout icon="info">Better idea? The contracts are open. Call the Nest yourself with anything you like: whoever gets the penguin out keeps it{h?.prize ? " and the prize" : ""}.</Callout>

@@ -80,6 +80,7 @@ export function Footer() {
         <span className="beta">{IS_MAINNET ? "Unaudited beta: only use amounts you can afford to lose." : "Test network: nothing here has real value."}</span>
         <span className="ftr-links">
           <a href="#/check">How it is protected</a>
+          <a href="#/stats">Numbers</a>
           {link && <a href={link} target="_blank" rel="noreferrer noopener">Contracts</a>}
         </span>
       </div>

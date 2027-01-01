@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { collectionAbi, heistAbi, marketAbi, nestAbi, nestFactoryAbi } from "@qwaddle/nest/abi";
+import { collectionAbi, heistAbi, marketAbi, nestAbi, nestFactoryAbi, twinAbi } from "@qwaddle/nest/abi";
 import { encodeFunctionData, zeroAddress, type Abi, type Address, type Hex } from "viem";
 import { judge, Limit, visitor } from "./rules.ts";
 
@@ -20,6 +20,8 @@ test("pays for listing and for heist attempts", async () => {
   const list = [{ to: col!, value: 0n, data: enc(collectionAbi, "approve", [market, 1n]) }, { to: market!, value: 0n, data: enc(marketAbi, "list", [col, 1n, 5n]) }];
   assert.equal((await judge(nest!, run(list), p)).kind, "action");
   assert.equal((await judge(heist!, enc(heistAbi, "attempt", [0, [], 0n, "0x", "0x"]), p)).kind, "heist");
+  assert.equal((await judge(other!, enc(twinAbi, "take", [other, "0x"]), { ...p, twin: other! })).kind, "heist");
+  await assert.rejects(judge(other!, enc(twinAbi, "transferFrom", [other, other, 1n]), { ...p, twin: other! }));
 });
 test("refuses everything else", async () => {
   const bad = async (to: Address, data: Hex) => assert.rejects(judge(to, data, p));
@@ -32,6 +34,11 @@ test("refuses everything else", async () => {
   await bad(nest!, run(Array(7).fill(mint)));
   await bad(nest!, "0x12345678");
   await bad(nests!, enc(nestFactoryAbi, "create", [`0x${"1".repeat(64)}`, `0x${"2".repeat(64)}`]));
+});
+test("pays for a recovery, which only the recovery key can start", async () => {
+  assert.equal((await judge(nest!, enc(nestAbi, "startRecovery", [`0x${"1".repeat(64)}`, "0x"]), p)).kind, "action");
+  assert.equal((await judge(nest!, enc(nestAbi, "finishRecovery", []), p)).kind, "action");
+  await assert.rejects(judge(other!, enc(nestAbi, "finishRecovery", []), p));
 });
 test("limits per visitor and forgets after a while", () => {
   const l = new Limit(2, 1000);

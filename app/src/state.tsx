@@ -27,6 +27,8 @@ interface Doing {
   as?: Address;
   /** Sign with exactly this Nest nonce, so a step that already happened is refused, not repeated. */
   nonce?: bigint;
+  /** Say nothing when it worked: the page shows it. */
+  quiet?: boolean;
 }
 /** A confirmed action, and how long this device took to sign it. */
 export type Done = TransactionReceipt & { signedIn?: number };
@@ -88,6 +90,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [version, setVersion] = useState(0);
   const [dialog, showDialog] = useState<App["dialog"]>(null);
+  // The same as the two states above, but never stale: a long job such as a launch started before the Nest was open.
+  const session = useRef<{ saved: SavedNest | null; pk: Hex | null }>({ saved, pk: null });
+  const hold = useCallback((s: SavedNest | null, pk: Hex | null) => {
+    session.current = { saved: s, pk };
+    setSaved(s);
+    setPublicKey(pk);
+  }, []);
   const opening = useRef<((r: { saved: SavedNest; pk: Hex } | null) => void) | null>(null);
   const opened = (r: { saved: SavedNest; pk: Hex } | null) => { opening.current?.(r); opening.current = null; };
   const setDialog = useCallback((d: App["dialog"]) => {
@@ -129,18 +138,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // The key does not stay in memory forever on an idle tab.
   useEffect(() => {
     if (!publicKey) return;
-    const id = window.setTimeout(() => { void lock(); setPublicKey(null); }, LOCK_AFTER);
+    const id = window.setTimeout(() => { void lock(); hold(session.current.saved, null); }, LOCK_AFTER);
     return () => window.clearTimeout(id);
   }, [publicKey, version]);
 
   const adopt = useCallback((s: SavedNest, pk: Hex) => {
     save(CHAIN_ID, s);
-    setSaved(s);
-    setPublicKey(pk);
+    hold(s, pk);
     opened({ saved: s, pk });
   }, []);
 
   const unlock = useCallback(async (password?: string): Promise<Hex> => {
+    const { saved } = session.current;
     if (!saved) throw new Error("No Nest in this browser");
     const secret = saved.how === "passkey" ? (await usePasskey(saved.credential)).secret : await openBox(saved.box!, password ?? "");
     const k = await unlockWith(secret);
@@ -148,20 +157,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await lock();
       throw new Error("That key does not belong to this Nest");
     }
-    setPublicKey(k.publicKey);
+    hold(saved, k.publicKey);
     opened({ saved, pk: k.publicKey });
     return k.publicKey;
-  }, [saved]);
+  }, []);
 
   /** The Nest and its key, asking for whatever is missing. */
   const ready = useCallback(async (): Promise<{ saved: SavedNest; pk: Hex } | null> => {
-    if (saved && publicKey) return { saved, pk: publicKey };
+    const { saved, pk } = session.current;
+    if (saved && pk) return { saved, pk };
     if (saved?.how === "passkey") return { saved, pk: await unlock() };
     return new Promise((res) => {
       opening.current = res;
       showDialog("open-nest");
     });
-  }, [saved, publicKey, unlock]);
+  }, [unlock]);
 
   const connectWallet = useCallback(async (): Promise<ConnectedWallet | null> => {
     if (wallet) return wallet;
@@ -190,15 +200,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => p?.removeListener?.("accountsChanged", gone);
   }, [wallet?.provider]);
 
-  const follow = useCallback(async (id: number, hash: Hex, done?: string) => {
+  const follow = useCallback(async (id: number, hash: Hex, done?: string, quiet?: boolean) => {
     patch(id, { step: 2, hash });
     const receipt = await waitFor(hash);
-    finish(id, { kind: "ok", detail: done });
+    if (quiet) dismiss(id);
+    else finish(id, { kind: "ok", detail: done });
     refresh();
     return receipt;
-  }, [finish, refresh]);
+  }, [finish, refresh, dismiss]);
 
-  const act = useCallback(async ({ title, calls, done, as, nonce }: Doing): Promise<Done | null> => {
+  const act = useCallback(async ({ title, calls, done, as, nonce, quiet }: Doing): Promise<Done | null> => {
     let id = 0;
     try {
       if (as) {
@@ -210,7 +221,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         for (const c of typeof calls === "function" ? await calls(as) : calls) {
           last = await waitFor(await sendFrom(w, { to: c.to, data: c.data, value: c.value }));
         }
-        finish(id, { kind: "ok", detail: done, hash: last?.transactionHash });
+        if (quiet) dismiss(id);
+        else finish(id, { kind: "ok", detail: done, hash: last?.transactionHash });
         refresh();
         return last;
       }
@@ -222,13 +234,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const batch = typeof calls === "function" ? await calls(me.saved.nest) : calls;
       const value = batch.reduce((s, c) => s + c.value, 0n);
       const { tx, signedIn } = await prepare(me.saved, me.pk, batch, nonce);
-      const sent = (hash: Hex, ms = signedIn) => follow(id, hash, done).then((r) => ({ ...r, signedIn: ms }));
+      const sent = (hash: Hex, ms = signedIn) => follow(id, hash, done, quiet).then((r) => ({ ...r, signedIn: ms }));
       patch(id, { step: 1, detail: "Signed. Sending it to X Layer" });
 
       // 1. Our server pays, for actions that move no OKB.
       let refused = "";
       if (value === 0n) {
-        const free = await sponsor(tx);
+        const slow = window.setTimeout(() => patch(id, { detail: "Our gas server is waking up. This can take up to a minute." }), 5_000);
+        const free = await sponsor(tx).finally(() => window.clearTimeout(slow));
         if ("hash" in free) return await sent(free.hash);
         refused = free.refused;
       }
@@ -259,12 +272,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       setBusy(null);
     }
-  }, [ready, push, follow, finish, connectWallet, refresh, tell]);
+  }, [ready, push, follow, finish, dismiss, connectWallet, refresh, tell]);
 
   const pay = useCallback(async (title: string, tx: Transaction, done?: string) => {
-    const id = push({ title, kind: "pending", step: 1, detail: "Confirm in your wallet" });
+    const id = push({ title, kind: "pending", step: 1, detail: "Sending it to X Layer" });
     setBusy(title);
     try {
+      if (!tx.value) {
+        const free = await sponsor(tx);
+        if ("hash" in free) return await follow(id, free.hash, done);
+      }
+      patch(id, { detail: "Confirm in your wallet" });
       const w = await connectWallet();
       if (!w) throw new Error("Cancelled.");
       return await follow(id, await sendFrom(w, tx), done);
@@ -279,8 +297,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<App>(() => ({
     deployment, deploymentError, saved, nest, unlocked: !!publicKey, adopt,
     unlock: async (p) => void (await unlock(p)),
-    lockNest: () => { void lock(); setPublicKey(null); },
-    forgetNest: () => { void lock(); forget(CHAIN_ID); setPublicKey(null); setSaved(null); },
+    lockNest: () => { void lock(); hold(session.current.saved, null); },
+    forgetNest: () => { void lock(); forget(CHAIN_ID); hold(null, null); },
     wallet, connectWallet, openNest: async () => (await ready().catch((e) => { tell("err", "Your Nest stayed locked", explain(e)); return null; }))?.saved ?? null, disconnectWallet: () => setWallet(null),
     act, pay, busy, toasts, dismiss, tell, version, refresh, dialog, setDialog, walletOptions,
     pickWallet: (o) => { picking.current?.(o); picking.current = null; },

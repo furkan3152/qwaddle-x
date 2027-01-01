@@ -1,5 +1,5 @@
 /** Everything the pages show, read straight from the contracts. No indexer, no backend. */
-import { collectionAbi, heistAbi, marketAbi, nestAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
+import { collectionAbi, heistAbi, marketAbi, nestAbi, nestFactoryAbi, qwaddleAbi, twinAbi } from "@qwaddle/nest/abi";
 import { zeroAddress, zeroHash, type Address, type Hex } from "viem";
 import { getDeployment, reader } from "./chain";
 import hidden from "./hidden.json";
@@ -124,6 +124,16 @@ export async function collectionsOf(who: Address): Promise<Collection[]> {
   for await (const page of addresses(5000)) {
     const held = await Promise.all(page.map((address) => reader.readContract({ address, abi: collectionAbi, functionName: "balanceOf", args: [who] })));
     mine.push(...page.filter((_, i) => held[i]! > 0n));
+  }
+  return (await Promise.all(mine.map(collection))).filter((c): c is Collection => !!c);
+}
+
+/** Collections this account made, finished or not, among the newest thousand. */
+export async function collectionsBy(creator: Address): Promise<Collection[]> {
+  const mine: Address[] = [];
+  for await (const page of addresses(1000)) {
+    const by = await Promise.all(page.map((a) => ask(a, "creator")));
+    mine.push(...page.filter((_, i) => same(by[i] as Address, creator)));
   }
   return (await Promise.all(mine.map(collection))).filter((c): c is Collection => !!c);
 }
@@ -288,9 +298,11 @@ export interface HeistState {
   winner: Address | null;
   prize: bigint;
   recent: { thief: Address; method: number; time: number; reason: Hex }[];
+  /** The same penguin in the ordinary wallet, and how often the same key took it. */
+  twin: { wallet: Address; taken: number } | null;
 }
 export async function heist(): Promise<HeistState | null> {
-  const { heist: address } = await getDeployment();
+  const { heist: address, twin } = await getDeployment();
   if (!address) return null;
   const h = { address, abi: heistAbi } as const;
   const [nest, col, tokenId, attempts, winner, recent, ...byMethod] = await Promise.all([
@@ -302,7 +314,10 @@ export async function heist(): Promise<HeistState | null> {
     reader.readContract({ ...h, functionName: "attempts", args: [0n, 8n] }),
     ...[0, 1, 2, 3].map((m) => reader.readContract({ ...h, functionName: "attemptsBy", args: [m] })),
   ]);
+  const t = { address: twin!, abi: twinAbi } as const;
+  const [wallet, taken] = twin ? await Promise.all([reader.readContract({ ...t, functionName: "wallet" }), reader.readContract({ ...t, functionName: "taken" })]) : [];
   return {
+    twin: wallet ? { wallet, taken: Number(taken) } : null,
     nest, collection: col, tokenId: Number(tokenId), attempts: Number(attempts), byMethod: byMethod.map(Number),
     winner: winner === zeroAddress ? null : winner, prize: await reader.getBalance({ address: nest }), recent: [...recent],
   };

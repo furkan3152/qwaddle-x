@@ -85,16 +85,17 @@ async function visitor({ account, passkey, phone } = {}) {
 const step = (s) => console.log("✓", s);
 
 async function openNest(v, password) {
-  await v.press("Make my Nest");
-  const code = (await v.page.locator(".x-code span").allInnerTexts()).join("-");
-  await v.shot("recovery-code");
-  await v.page.getByText("I saved it somewhere safe").click();
   if (password) {
     if (await v.page.getByRole("button", { name: "Use a password instead" }).count()) await v.press("Use a password instead");
-    else await v.press("Next");
+    else await v.press("Make my Nest");
     await v.page.getByRole("textbox", { name: "Password" }).fill(password);
     await v.press("Create the key");
-  } else await v.press("Make my key");
+  } else await v.press("Make my Nest");
+  await v.page.locator(".x-code span").first().waitFor({ timeout: PATIENCE });
+  const code = (await v.page.locator(".x-code span").allInnerTexts()).join("-");
+  await v.shot("recovery-code");
+  await v.page.getByText("I saved both somewhere safe").click();
+  await v.press("Continue");
   await v.page.getByRole("dialog").waitFor({ state: "hidden", timeout: PATIENCE });
   return code;
 }
@@ -110,7 +111,7 @@ await ann.page.locator(".x-drawn img").waitFor({ timeout: PATIENCE });
 await ann.shot("minted");
 const annId = Number((await ann.page.getByText(/^#\d+ is yours$/).innerText()).match(/\d+/)[0]);
 step(`minted #${annId} in one flow: new Nest, no wallet, no OKB; art revealed`);
-await ann.press("See its proof");
+await ann.press("See my NFT");
 await ann.press("Ask X Layer");
 await ann.page.locator(".x-birth .x-stamp", { hasText: "Accepted" }).waitFor({ timeout: PATIENCE });
 await ann.page.locator(".x-sig button").nth(40).click();
@@ -167,9 +168,10 @@ await ann.at("/heist");
 for (const [i, name] of ["Use the leaked wallet key", "Bring my own quantum key", "Reuse a real signature"].entries()) {
   await ann.page.locator(".x-method").nth(i).click();
   await ann.page.locator(".x-answer.refused").waitFor({ timeout: PATIENCE });
-  await ann.page.locator(".x-answer").getByText(LOCAL ? "Share" : "Your attempt is on the record").waitFor();
+  if (!i) await ann.page.locator(".x-answer.took").waitFor({ timeout: PATIENCE });
+  await ann.page.locator(".x-answer.refused").getByText(LOCAL ? "Share" : "Your attempt is on the record").waitFor();
   await ann.page.waitForTimeout(1500);
-  assert.ok(await ann.page.locator(".x-answer").evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "the verdict is on screen");
+  assert.ok(await ann.page.locator(".x-answer.refused").evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "the verdict is on screen");
   if (!i) await ann.shot("heist");
   step(`heist refused: ${name}`);
 }
@@ -207,7 +209,7 @@ await (await chooser).setFiles([
 await bob.page.getByText("6 images named").waitFor({ timeout: PATIENCE });
 await bob.page.getByText("No image for 9").waitFor();
 await bob.press("Launch on X Layer");
-await bob.page.getByText("Name is missing").waitFor();
+await bob.page.getByText("Give it a name").first().waitFor();
 await bob.page.getByRole("textbox", { name: "Name", exact: true }).fill("Bubble Skies");
 await bob.page.getByRole("textbox", { name: "Description" }).fill("Six skies full of bubbles.");
 await bob.page.getByText("People on my list").click();
@@ -221,6 +223,7 @@ const nestOfBob = JSON.parse(await bob.page.evaluate(() => Object.entries(localS
 await bob.press("Send it from my wallet");
 await bob.ok("Top up my Nest");
 await bob.press("Launch on X Layer");
+await bob.press("Launch now");
 await bob.page.waitForURL(/#\/c\/0x/, { timeout: 3 * PATIENCE });
 await bob.press("Mint for free");
 await bob.page.getByText(/^#1 is yours$/).waitFor({ timeout: PATIENCE });
@@ -247,9 +250,10 @@ await bob.page.getByText("People on my list").click();
 await bob.page.getByLabel("Add the holders of a Qwaddle collection").selectOption({ label: "Bubble Skies" });
 await bob.page.getByText("1 address, one place each").waitFor({ timeout: PATIENCE });
 await bob.press("Launch on X Layer");
+await bob.press("Launch now");
 await bob.page.waitForURL(/#\/c\/0x/, { timeout: 3 * PATIENCE });
 await bob.at("/nest");
-await bob.page.locator(".x-place", { hasText: "Small Fish" }).click({ timeout: PATIENCE });
+await bob.page.locator("section[aria-labelledby=places] .x-place", { hasText: "Small Fish" }).click({ timeout: PATIENCE });
 await bob.page.getByText("You are on this collection's list").waitFor({ timeout: PATIENCE });
 await bob.shot("own-place");
 await bob.press("Mint for free");
@@ -287,6 +291,10 @@ if (LOCAL && process.env.TIME_TRAVEL !== "0") {
   step("recovered the Nest with a new key after two days");
 }
 
+await ann.at("/stats");
+await ann.page.getByText("Nests that signed").waitFor({ timeout: PATIENCE });
+await ann.page.locator(".x-day").first().waitFor({ timeout: PATIENCE });
+await ann.shot("stats");
 await ann.at("/");
 await ann.page.locator(".act-table tbody tr").first().waitFor({ timeout: PATIENCE });
 await ann.page.evaluate(() => scrollTo(0, document.body.scrollHeight));

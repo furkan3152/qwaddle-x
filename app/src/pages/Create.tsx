@@ -9,6 +9,7 @@ import { Button } from "../components/Button";
 import { Field, Input, Textarea } from "../components/Form";
 import { Icon, type IconName } from "../components/Icon";
 import { colLink, int, okb } from "../components/kit";
+import { Modal } from "../components/Overlay";
 import { Callout, Kicker, Progress, Skeleton } from "../components/parts";
 import { Qelvin } from "../components/Qelvin";
 import { SaleForm } from "../components/SaleForm";
@@ -51,13 +52,14 @@ const blankArt = (kind: ArtDraft["kind"]): ArtDraft => (kind === "gallery" ? { k
 const symbolFrom = (name: string) => name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
 
 export function CreatePage() {
-  const { act, openNest, saved, nest, deployment, busy, refresh } = useApp();
+  const { act, tell, openNest, saved, nest, deployment, busy, refresh } = useApp();
   const [d, setD] = useState<Draft | null>(null);
   const [kept, setKept] = useState(true);
   const [stage, setStage] = useState<{ at: number; of: number } | null>(null);
   const [stopped, setStopped] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  const [sure, setSure] = useState(false);
   const live = useRef<Draft | null>(null);
   live.current = d;
 
@@ -82,13 +84,13 @@ export function CreatePage() {
     const reserve = Number(d.reserve || 0);
     return [
       ...artProblems(d.art),
-      textError(d.name, 1, LIMITS.colName, "Name"), textError(d.symbol, 1, LIMITS.symbol, "Symbol"), textError(d.description, 0, LIMITS.description, "Description"),
+      !d.name.trim() ? "Give it a name" : textError(d.name, 1, LIMITS.colName, "Name"), d.name.trim() && textError(d.symbol, 1, LIMITS.symbol, "Symbol"), textError(d.description, 0, LIMITS.description, "Description"),
       linkError(d.link),
       !(Number.isInteger(supply) && supply >= 1 && supply <= LIMITS.supply) && (d.art.kind !== "gallery" || supply > 0) && `A collection has 1 to ${int(LIMITS.supply)} NFTs`,
       !(Number.isInteger(reserve) && reserve >= 0 && reserve * 10 <= supply) && `You can keep at most ${int(Math.floor(supply / 10) || 0)} for yourself: one in ten`,
       !(Number(d.royalty) >= 0 && Number(d.royalty) <= 10) && "Your share of later sales must be 0 to 10%",
       ...saleProblems(d.sale), ...listProblems(holders),
-    ].filter((x): x is string => !!x);
+    ].filter((x): x is string => typeof x === "string" && !!x);
   }, [d, holders, supply]);
 
   // What the upload will cost, once there is something to upload.
@@ -117,12 +119,29 @@ export function CreatePage() {
   const missing = cost && nest && nest.balance < cost.wei ? cost.wei - nest.balance : 0n;
   const clean = d.name || d.art ? plainNote(d.name + d.description) : null;
 
-  const launch = async () => {
+  /** Checks the form, and shows once more what is about to become permanent. */
+  const review = () => {
     setTried(true);
     setStopped(null);
-    if (problems.length || !d.art || !deployment) return;
+    if (!problems.length) {
+      if (saved && missing > 0n) return setStopped("Everything is ready. Send your Nest the OKB shown above, then press Launch again.");
+      return d.address ? void launch() : setSure(true);
+    }
+    if (!d.name.trim()) {
+      const field = document.getElementById("collection-name");
+      field?.scrollIntoView({ block: "center", behavior: "smooth" });
+      field?.querySelector("input")?.focus({ preventScroll: true });
+    }
+  };
+  const launch = async () => {
+    setSure(false);
+    if (!d.art || !deployment) return;
     const me = await openNest();
     if (!me) return;
+    if (cost && (await reader.getBalance({ address: me.nest })) < cost.wei) {
+      refresh();
+      return setStopped("Your Nest is ready. Send it the OKB shown above, then press Launch again.");
+    }
     setStage({ at: 0, of: cost?.steps ?? 1 });
     try {
       let at = d.address ?? (await unfinished(me.nest, d.name));
@@ -135,7 +154,7 @@ export function CreatePage() {
         const { StandardMerkleTree } = await import("@openzeppelin/merkle-tree");
         const root = holders.addresses.length ? (StandardMerkleTree.of(holders.addresses.map((h) => [h]), ["address"]).root as Hex) : zeroHash;
         const made = await act({
-          title: `Create ${d.name}`, done: "Created. Now its art goes on X Layer.",
+          title: `Create ${d.name}`, quiet: true,
           calls: [createCall(deployment.qwaddle, {
             name: d.name, symbol: d.symbol, description: d.description, link: d.link, art: { layers: 0, gallery: 1, remote: 2 }[d.art.kind],
             shuffled: d.art.kind !== "layers" && d.shuffled, maxSupply: supply, reserve: Number(d.reserve || 0), royaltyBps: Math.round(Number(d.royalty) * 100),
@@ -159,11 +178,12 @@ export function CreatePage() {
       const before = resumed ? 0 : 1;
       for (const [i, calls] of steps.entries()) {
         setStage({ at: i + before, of: steps.length + before });
-        const ok = await act({ title: `Upload ${i + 1} of ${steps.length}`, calls, nonce: nonce + BigInt(i), done: i + 1 === steps.length ? "Sealed. The art can never change." : undefined });
+        const ok = await act({ title: `Upload ${i + 1} of ${steps.length}`, calls, nonce: nonce + BigInt(i), quiet: true });
         if (!ok) return setStopped("The upload stopped. What is already on X Layer stays there; continue whenever you like.");
       }
       await dropDraft(KEY);
       setD(EMPTY);
+      tell("ok", `${d.name} is live`, "Its art is sealed and can never change.");
       go(colLink(at));
     } catch (e) {
       setStopped(explain(e));
@@ -212,8 +232,8 @@ export function CreatePage() {
             <section className="panel x-form" aria-labelledby="det">
               <h2 id="det" className="h-sm">2. Details</h2>
               <div className="x-two">
-                <Field label="Name">{(id) => <Input id={id} value={d.name} maxLength={48} onChange={(e) => patch({ name: e.target.value, ...(d.symbol === symbolFrom(d.name) ? { symbol: symbolFrom(e.target.value) } : {}) })} />}</Field>
-                <Field label="Symbol" hint="A short code wallets show">{(id, by) => <Input id={id} aria-describedby={by} value={d.symbol} maxLength={12} onChange={(e) => patch({ symbol: e.target.value.toUpperCase() })} />}</Field>
+                <div id="collection-name"><Field label="Name" error={tried && !d.name.trim() ? "Give it a name" : null}>{(id) => <Input id={id} value={d.name} maxLength={48} onChange={(e) => patch({ name: e.target.value, ...(d.symbol === symbolFrom(d.name) ? { symbol: symbolFrom(e.target.value) } : {}) })} />}</Field></div>
+                <Field label="Symbol" hint="Short code shown in wallets. We fill it from the name.">{(id, by) => <Input id={id} aria-describedby={by} value={d.symbol} maxLength={12} onChange={(e) => patch({ symbol: e.target.value.toUpperCase() })} />}</Field>
               </div>
               <Field label="Description" error={clean}>{(id) => <Textarea id={id} rows={3} value={d.description} maxLength={1000} onChange={(e) => patch({ description: e.target.value })} />}</Field>
               <Field label="Website or community" hint="Optional">{(id, by) => <Input id={id} aria-describedby={by} placeholder="https://" value={d.link} onChange={(e) => patch({ link: e.target.value.trim() })} />}</Field>
@@ -239,19 +259,32 @@ export function CreatePage() {
                 <div className="stack tight" role="status"><Progress value={stage.at} max={stage.of} label="Upload" /><p className="small">Step {stage.at + 1} of {stage.of}. Keep this page open; if it closes, you continue from here.</p></div>
               ) : (
                 <>
-                  {cost && <p className="small">Putting it on X Layer costs about <b className="num">{okb(cost.wei, 5)} OKB</b>, in {cost.steps} {cost.steps === 1 ? "step" : "steps"}. Your Nest pays; there is nothing to confirm one by one.</p>}
+                  {cost && <p className="small">Launching costs about <b className="num">{okb(cost.wei, 5)} OKB</b>. {saved ? "Your Nest pays; there is nothing to confirm one by one." : "You open a Nest first, which takes a minute, and send the OKB to it."}</p>}
+
                   {cost && saved && missing > 0n && <TopUp nest={saved.nest} missing={missing} />}
                   {(tried || d.address) && problems.length > 0 && <ul className="x-todo" role="alert">{problems.slice(0, 5).map((p) => <li key={p}>{p}</li>)}</ul>}
                   {stopped && <Callout tone="danger" icon="alert">{stopped}</Callout>}
                 </>
               )}
-              <Button variant="primary" block size="lg" disabled={preparing} loading={!!busy || !!stage} onClick={() => void launch()}>{d.address ? "Continue the upload" : "Launch on X Layer"}</Button>
+              <Button variant="primary" block size="lg" disabled={preparing} loading={!!busy || !!stage} onClick={review}>{d.address ? "Continue the upload" : "Launch on X Layer"}</Button>
               {d.address && !stage && <Button size="sm" variant="ghost" onClick={() => void startOver()}>Give up on this one</Button>}
               <p className="hint">{kept ? "Your draft is saved on this device." : "This browser does not let us save your draft. Keep the page open."} After launch the art can never change and the supply can only shrink.</p>
             </div>
           </aside>
         </div>
       )}
+      <Modal open={sure} onClose={() => setSure(false)} title="Ready to launch?" footer={<><Button onClick={() => setSure(false)}>Go back</Button><Button variant="primary" onClick={() => void launch()}>Launch now</Button></>}>
+        {d.art && (
+          <div className="stack loose">
+            <Preview art={d.art} />
+            <div>
+              <b className="h-md">{d.name}</b>
+              <p>{int(supply)} NFTs, {Number(d.sale.price) ? `${d.sale.price} OKB each` : "free"}, {d.sale.perAccount} per person. {d.sale.everyone ? (d.sale.publicAt ? `Everyone can mint from ${new Date(d.sale.publicAt).toLocaleString("en-GB")}.` : "Everyone can mint at once.") : "Only the groups you chose can mint."}</p>
+            </div>
+            <Callout icon="info"><b>The images can never be changed after this.</b> You can still change the price, the dates and the page.</Callout>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

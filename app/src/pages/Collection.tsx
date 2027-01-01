@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import type { Address } from "viem";
 import { ActivityTable } from "../components/Activity";
 import { Select } from "../components/Form";
-import { Addr, CollectionImg, HistoryMark, HolderMark, int, LoadError, NftCard, okb, useBook, useLoad } from "../components/kit";
+import { Addr, colLink, CollectionImg, HistoryMark, HolderMark, int, LoadError, NftCard, okb, useBook, useLoad } from "../components/kit";
+import { CopyLink, ShareOnX } from "../components/Share";
 import { Manage } from "../components/Manage";
 import { MintBox } from "../components/MintBox";
 import { Badge, EmptyState, Seg, Skeleton, Stat } from "../components/parts";
@@ -82,6 +83,13 @@ export function CollectionPage({ address }: { address: Address }) {
         </div>
         {col && col.totalMinted < col.maxSupply && <MintBox col={col} className="x-col-mint" />}
       </header>
+      {col && (same(col.creator, saved?.nest) ? (
+        <div className="panel x-live" role="status">
+          <b>{col.name} is live. Send people this link.</b>
+          <CopyLink path={colLink(address)} />
+          <ShareOnX text={`${col.name} is minting on X Layer. No wallet needed, and a stolen key can't move it.`} path={colLink(address)} />
+        </div>
+      ) : <div className="row x-share"><ShareOnX text={`${col.name} on X Layer: NFTs that a stolen wallet key can't move.`} path={colLink(address)} /></div>)}
       {col && same(col.creator, saved?.nest) && <Manage col={col} onDone={retry} />}
 
       <div className="x-bar">

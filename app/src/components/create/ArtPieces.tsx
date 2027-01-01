@@ -55,7 +55,7 @@ export function ArtPieces({ pieces, quality, shuffled, locked, onWork, onChange,
     const said: string[] = [];
     const seen = new Set(pieces.map((p) => p.hash));
     const fresh: PieceDraft[] = [];
-    let failed = 0;
+    const bad: string[] = [];
     let twice = 0;
     for (const [i, f] of pics.entries()) {
       setWork({ at: i, of: pics.length });
@@ -65,11 +65,12 @@ export function ArtPieces({ pieces, quality, shuffled, locked, onWork, onChange,
         if (seen.has(p.hash)) { twice++; continue; }
         seen.add(p.hash);
         fresh.push(p);
-      } catch (e) {
-        if (++failed === 1) said.push(`${f.name}: ${e instanceof BadImage ? e.message : "could not be read"}`);
+      } catch {
+        bad.push(f.name);
       }
     }
-    if (failed > 1) said.push(`${failed - 1} more files could not be read.`);
+    if (fresh.length) said.push(`${int(fresh.length)} ${fresh.length === 1 ? "image" : "images"} added.`);
+    if (bad.length) said.push(`Left out ${bad.length} ${bad.length === 1 ? "file" : "files"}: ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? ` and ${bad.length - 5} more` : ""}. Use PNG, JPG, GIF or WebP.`);
     if (twice) said.push(`${twice} ${twice === 1 ? "image was" : "images were"} already there. To sell one image many times, set its number of copies.`);
     let all = [...pieces, ...fresh];
     for (const c of csv) {
@@ -107,7 +108,7 @@ export function ArtPieces({ pieces, quality, shuffled, locked, onWork, onChange,
         <input ref={input} type="file" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,image/avif,.csv" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void add(f); }} />
       </div>
       {work && <div role="status"><Progress value={work.at} max={work.of} label="Preparing" /><p className="hint">Preparing {int(work.at + 1)} of {int(work.of)}</p></div>}
-      {notes.length > 0 && <Callout icon="info">{notes.map((n) => <div key={n}>{n}</div>)}</Callout>}
+      {notes.length > 0 && <Callout tone={notes.some((n) => n.startsWith("Left out")) ? "danger" : undefined} icon="info">{notes.map((n) => <div key={n}>{n}</div>)}</Callout>}
       {pieces.length > 0 && (
         <>
           <div className="row between wrap-row">

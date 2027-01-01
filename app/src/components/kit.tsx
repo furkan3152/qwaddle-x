@@ -107,6 +107,20 @@ export function HistoryMark({ history, long }: { history: History; long?: boolea
   );
 }
 
+/** All three, with the present one lit, so the words explain each other. */
+export function HistoryLadder({ now }: { now: History }) {
+  const line: Record<History, string> = {
+    unbroken: "Only Nests ever held it.", trusted: "An OKX post-quantum account held it too. Quantum-safe, but its owner can update it.", broken: "An ordinary key could move it.",
+  };
+  return (
+    <ol className="x-ladder">
+      {(Object.keys(HISTORY) as History[]).map((k) => (
+        <li key={k} className={k === now ? "now" : ""} aria-current={k === now || undefined}><span className={`badge x-mark ${k === now ? HISTORY[k].cls : ""}`}><Icon name={HISTORY[k].icon} size="sm" /> {HISTORY[k].word}</span><span className="small">{line[k]}</span></li>
+      ))}
+    </ol>
+  );
+}
+
 const HOLDER: Record<Holder, { text: string; cls: string }> = {
   nest: { text: "Nest: only a quantum-safe key opens it", cls: "ok" },
   official: { text: "Official X Layer post-quantum account", cls: "ok" },

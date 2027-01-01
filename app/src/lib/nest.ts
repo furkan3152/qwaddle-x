@@ -58,6 +58,9 @@ export function gasPayer(): Promise<Address | null> {
   return payer;
 }
 
+/** Called when the page opens, so a sleeping server is awake by the first mint. */
+export const wakeServer = () => void gasPayer();
+
 /** Hands a transaction to our server. Resolves to { refused } with the reason when it will not send it. */
 export async function sponsor(tx: Transaction): Promise<{ hash: Hex } | { refused: string }> {
   if (!SERVER) return { refused: "" };

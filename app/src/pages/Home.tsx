@@ -39,10 +39,10 @@ function Hero({ col }: { col?: Collection }) {
       <div className="hm-hero-status">{badge}</div>
       <div className="hm-hero-content">
         <Kicker tone="gold">Quantum-safe NFTs on X Layer</Kicker>
-        <h1 id="hero" className="t-brand-xl hm-hero-title x-title">NFTs your wallet key can't lose</h1>
+        <h1 id="hero" className="t-brand-xl hm-hero-title x-title">NFTs a stolen wallet key can't move</h1>
         <p className="hm-hero-desc x-desc">
-          A thief with your wallet key takes every NFT in it, and one day a quantum computer could work that key out from what your
-          wallet has already shown. An NFT here lives in a Nest instead. It obeys only a quantum-safe signature, and X Layer itself checks it.
+          If someone steals your wallet key, they take every NFT in it. Here your NFT sits in a Nest: an account that opens only
+          with a new kind of key, made on your device. Even a future quantum computer is not expected to break it.
         </p>
         {col ? <MintBox col={col} className="hm-mintbox" /> : (
           <div className="hm-mintbox panel"><Skeleton w="60%" h={26} /><Skeleton h={8} style={{ margin: "18px 0" }} /><Skeleton h={48} radius={0} /></div>
@@ -54,7 +54,7 @@ function Hero({ col }: { col?: Collection }) {
 
 const STEPS: { icon: IconName; title: string; text: string }[] = [
   { icon: "key", title: "Make a key", text: "A fingerprint or a password makes a quantum-safe key (ML-DSA-65) on your device. No seed phrase." },
-  { icon: "shield", title: "Mint into your Nest", text: "The contract accepts the mint only after X Layer has checked your signature." },
+  { icon: "shield", title: "Mint into your Nest", text: "X Layer itself checks your signature, and only then the NFT exists." },
   { icon: "tag", title: "Trade safely", text: "Listing, selling and sending all need that key. Buyers can pay from any wallet." },
 ];
 
@@ -78,7 +78,7 @@ export function Home() {
         <aside className="x-side">
           <a className="panel x-heist-card" href="#/heist">
             <Kicker tone="gold">The heist</Kicker>
-            <h2 className="h-md">This wallet's private key is public</h2>
+            <h2 className="h-md">Here is a private key. Steal the penguin</h2>
             <div className="x-heist-row">
               <Qelvin pose="shield" size={120} />
               <div>
@@ -95,6 +95,7 @@ export function Home() {
             <Stat label="NFTs minted" value={sums ? <Ticker value={sums.mints} /> : "…"} size="sm" />
             <Stat label="Sales" value={sums ? <Ticker value={sums.sales} /> : "…"} size="sm" />
             <Stat label="Volume" value={sums ? okb(sums.volume) : "…"} unit="OKB" size="sm" />
+            <a className="link small x-more-stats" href="#/stats">How much of it is other people?</a>
           </div>
         </aside>
       </div>
@@ -106,7 +107,7 @@ export function Home() {
             <Kicker tone="aurora">How it works</Kicker>
             <h2 id="how" className="h-md">Your wallet pays. It never decides</h2>
             <p>An ordinary wallet can pay the gas or the price. It never gets a say in what your Nest does.</p>
-            <div><ButtonLink to="/check" size="sm" iconRight="arrow">Check it yourself</ButtonLink></div>
+            <div><ButtonLink to="/check" size="sm" iconRight="arrow">Has my wallet shown its key?</ButtonLink></div>
           </div>
         </div>
         <ol className="hm-band-steps">

@@ -37,7 +37,15 @@ export interface Deployment {
   gallery: Address;
   remote: Address;
   genesis?: Address;
+  /** One free for a Genesis penguin that stayed Unbroken for a day. */
+  chicks?: Address;
+  /** Our own Nests, left out of the numbers about other people. */
+  studio?: Address;
+  treasury?: Address;
+  heistNest?: Address;
   heist?: Address;
+  /** The same penguin in the ordinary wallet. */
+  twin?: Address;
   /** The published private key of the wallet that opened the heist's Nest. */
   heistWalletKey?: `0x${string}`;
   /** Public material of that Nest: its ML-DSA public key and a signature it really made once. */

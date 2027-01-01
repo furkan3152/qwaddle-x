@@ -113,9 +113,10 @@ async function visitor(hasWallet) {
 }
 async function newNest(v) {
   await v.click("Make my Nest");
+  await v.page.locator(".x-code").waitFor();
   await rest(1800);
-  await v.click(v.page.getByText("I saved it somewhere safe"));
-  await v.click("Make my key");
+  await v.click(v.page.getByText("I saved both somewhere safe"));
+  await v.click("Continue");
 }
 /** A plain full-screen card. */
 const stage = await visitor(false);

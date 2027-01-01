@@ -1,14 +1,14 @@
 import { ML_DSA_PRECOMPILE, mainInput, mainKeyFrom, signMain } from "@qwaddle/nest";
 import { isAddress, keccak256, toBytes, toHex, type Address } from "viem";
 import { useEffect, useState } from "react";
-import { Button } from "../components/Button";
+import { btnClass, Button } from "../components/Button";
 import { Input } from "../components/Form";
 import { Icon } from "../components/Icon";
-import { HolderMark, useLoad } from "../components/kit";
+import { useLoad } from "../components/kit";
 import { Callout, Kicker, SectionHead, Skeleton } from "../components/parts";
 import { ShareOnX } from "../components/Share";
 import { explain, reader } from "../lib/chain";
-import { CHAIN_NAME, explorerAddress, explorerTx } from "../lib/config";
+import { CHAIN_ID, CHAIN_NAME, explorerAddress, explorerTx } from "../lib/config";
 import { hasBadge, holderKind } from "../lib/data";
 import { revealed } from "../lib/revealed";
 import { go } from "../router";
@@ -73,9 +73,13 @@ function WalletCheck({ address }: { address?: Address }) {
                   : "It has sent nothing on X Layer, so its public key has not been shown here. It may be known from another chain, and the first transaction shows it."}
               </p>
               {data.kind === "ordinary" && data.sent > 0 && <Shown address={address} />}
-              <HolderMark kind={data.kind} />
-              {data.badge && <p className="small"><Icon name="star" size="sm" /> It holds X Layer's PQSBT, which opens early mints here.</p>}
-              {data.kind === "ordinary" && <div><Button variant="primary" icon="shield" onClick={() => go("/")}>Keep NFTs in a Nest instead</Button></div>}
+              <ul className="x-list x-facts">
+                <li><Icon name={data.kind === "ordinary" ? "alert" : "check"} /> Old-style key: {data.kind === "ordinary" ? "on" : "none, or switched off"}</li>
+                <li><Icon name={data.kind === "official" ? "check" : "x"} /> Official OKX post-quantum account: {data.kind === "official" ? "yes" : "no"}</li>
+                <li><Icon name={data.badge ? "check" : "x"} /> X Layer's post-quantum badge (PQSBT): {data.badge ? "yes, it opens early mints here" : CHAIN_ID === 196 ? "no" : "exists only on mainnet"}</li>
+              </ul>
+              {data.kind === "ordinary" && <p className="small muted">Two ways to fix it: upgrade it to post-quantum inside OKX Wallet, or keep your NFTs in a Nest.</p>}
+              {data.kind === "ordinary" && <div className="row wrap-row"><Button variant="primary" icon="shield" onClick={() => go("/")}>Open a Nest</Button><a className={btnClass({})} href="https://web3.okx.com/download" target="_blank" rel="noreferrer noopener"><Icon name="wallet" /> OKX Wallet</a></div>}
             </>
           )}
         </div>
@@ -150,7 +154,7 @@ const NOT: [string, string][] = [
   ["Passkeys", "They belong to this web address, and your phone maker may copy them between your devices"],
   ["Mint passes and invite codes", "Ordinary. The worst a thief gets is that one place in line"],
   ["X Layer itself: its sequencer and bridge", "Run by X Layer, outside our control"],
-  ["This website", "Served over ordinary HTTPS. The contracts do not depend on it"],
+  ["This website", "It makes and uses your key inside your browser. If this site were hacked, it could misuse a Nest you open. Its code is public"],
 ];
 
 function Limits() {

@@ -1,17 +1,18 @@
 import { collectionAbi } from "@qwaddle/nest/abi";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Hex } from "viem";
 import { explain, reader } from "../lib/chain";
 import { explorerTx } from "../lib/config";
 import { isZero, type Collection } from "../lib/data";
 import { mintCall, NO_PASS, type Pass } from "../lib/nest";
+import { book, tokenName } from "../lib/books";
 import { door, isOpen, ownPlace, passFromInvite, passFromWallet } from "../lib/passes";
 import { go, query } from "../router";
 import { useApp, type Done } from "../state";
 import { Button } from "./Button";
 import { Input, Stepper } from "./Form";
 import { Icon } from "./Icon";
-import { int, itemLink, okbExact, TokenImg } from "./kit";
+import { colLink, int, itemLink, okbExact, TokenImg } from "./kit";
 import { Progress, Stat, Ticker } from "./parts";
 import { Celebrate } from "./Qelvin";
 import { ShareOnX } from "./Share";
@@ -19,7 +20,7 @@ import { ShareOnX } from "./Share";
 interface Won { ids: number[]; signedIn?: number; hash: Hex }
 
 export function MintBox({ col, className }: { col: Collection; className?: string }) {
-  const { saved, act, wallet, connectWallet, openNest, busy, tell } = useApp();
+  const { deployment, saved, act, wallet, connectWallet, openNest, busy, tell } = useApp();
   const t = col.terms;
   const state = door(col);
   const left = col.maxSupply - col.totalMinted - (col.reserve - col.reserveMinted);
@@ -50,10 +51,13 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
       .map((l) => Number(BigInt(l.topics[3]!)));
     if (ids.length) setWon({ ids, signedIn: r.signedIn, hash: r.transactionHash });
   };
+  const [drawn, setDrawn] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (won) box.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }, [won]);
   const mint = async (pass: Pass, price: bigint) =>
     show(await act({
       title: `Mint ${n > 1 ? `${n} ` : ""}${col.name}`, calls: [mintCall(col.address, n, pass, price)], as: own ?? undefined,
-      done: own ? "It is in your wallet." : "It went straight into your Nest.",
+      quiet: true, // the box below says it, with the picture
     }));
   const viaPass = async (get: (nest: Hex) => Promise<Pass>) => {
     setChecking(true);
@@ -71,9 +75,10 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
     if (!w) throw new Error("Cancelled.");
     return passFromWallet(col, nest, w);
   });
+  const [upgraded, setUpgraded] = useState<"ask" | "no" | null>(null);
   const mineIsUpgraded = async () => {
     const w = await connectWallet().catch(() => null);
-    if (w && !w.safe) tell("err", "This wallet still has its old key", "Open a Nest here instead, or upgrade the wallet in OKX Wallet first.");
+    if (w) setUpgraded(w.safe ? null : "no");
   };
 
   const room = Math.min(t.perAccount - mine, left);
@@ -95,16 +100,19 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
       </div>
       <div className="hm-prog x-prog"><Progress value={col.totalMinted} max={col.maxSupply} label={`${col.name} minted`} /></div>
       {won ? (
-        <div className="x-won">
-          <Celebrate>{won.ids.slice(0, 3).map((id) => <Drawn key={id} col={col} id={id} />)}</Celebrate>
+        <div className="x-won" ref={box}>
+          <Celebrate>{won.ids.slice(0, 3).map((id) => <Drawn key={id} col={col} id={id} onDrawn={id === won.ids[0] ? setDrawn : undefined} />)}</Celebrate>
           <div className="x-won-txt">
             <b>{won.ids.length > 1 ? `${won.ids.length} are yours` : `#${won.ids[0]} is yours`}</b>
+            {!drawn && <span role="status">Its picture comes from the next block. Drawing it…</span>}
+            {drawn && drawn !== `${col.name} #${won.ids[0]}` && <span>{drawn}</span>}
             <span>
-              {won.signedIn !== undefined ? `Your device signed it in ${Math.max(1, Math.round(won.signedIn))} ms with a quantum-safe key. X Layer checked it. ` : "Minted by your post-quantum wallet. "}
+              {won.signedIn !== undefined ? `Signed on your device in ${Math.max(1, Math.round(won.signedIn))} ms, checked by X Layer. ` : "Minted by your post-quantum wallet. "}
               {explorerTx(won.hash) && <a className="link" href={explorerTx(won.hash)!} target="_blank" rel="noreferrer noopener">Transaction <Icon name="ext" size="sm" /></a>}
             </span>
+            {col.isGenesis && deployment?.chicks && <span>Keep it in your Nest for a day and a free <a className="link" href={`#${colLink(deployment.chicks)}`}>chick</a> hatches for you. You find it in My Nest.</span>}
             <div className="row wrap-row">
-              <Button size="sm" variant="primary" onClick={() => go(itemLink(col.address, won.ids[0]!))}>See its proof</Button>
+              <Button size="sm" variant="primary" onClick={() => go(itemLink(col.address, won.ids[0]!))}>See my NFT</Button>
               <ShareOnX text={`I just minted ${col.name} #${won.ids[0]}. A stolen wallet key can't move it: X Layer itself checks a quantum-safe signature instead.`} path={itemLink(col.address, won.ids[0]!)} />
             </div>
           </div>
@@ -136,7 +144,19 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
             </>
           )}
           {place && ticket && <p className="hint">You are on this collection's list, so this place is yours{state === "public" ? " at the early price" : ""}.</p>}
-          {!me && <p className="hint">New here? You make a key with your fingerprint on the way. No wallet needed{price ? "" : ", and we pay the gas"}. <button type="button" className="x-linkbtn" onClick={() => void mineIsUpgraded()}>My OKX wallet is already post-quantum</button></p>}
+          {!me && <p className="hint">New here? You make a key with your fingerprint on the way. No wallet needed{price ? "" : ", and we pay the gas"}.</p>}
+          {!me && !upgraded && <Button block size="sm" icon="shield" onClick={() => setUpgraded("ask")}>Use my OKX post-quantum account</Button>}
+          {!me && upgraded && (
+            <div className="x-okx">
+              <b>{upgraded === "no" ? "This wallet still has its old key" : "Already upgraded in OKX Wallet?"}</b>
+              <p className="small muted">{upgraded === "no" ? "Upgrade it to post-quantum in OKX Wallet first, or open a Nest here now. It takes a minute." : "Connect it and mint straight to it, no Nest needed. We ask X Layer's own register whether its old key is off."}</p>
+              <div className="row wrap-row">
+                <Button size="sm" variant="primary" icon="wallet" onClick={() => void mineIsUpgraded()}>{upgraded === "no" ? "Check another wallet" : "Connect it"}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setUpgraded(null)}>Not now</Button>
+              </div>
+            </div>
+          )}
+
         </div>
       )}
     </div>
@@ -150,7 +170,7 @@ const when = (col: Collection, pub = false) => {
 };
 
 /** A fresh mint: an egg until its block is in, then the art. */
-function Drawn({ col, id }: { col: Collection; id: number }) {
+function Drawn({ col, id, onDrawn }: { col: Collection; id: number; onDrawn?: (name: string) => void }) {
   const [art, setArt] = useState<{ seed: Hex; slot: number } | null>(null);
   const { refresh } = useApp();
   useEffect(() => {
@@ -160,6 +180,7 @@ function Drawn({ col, id }: { col: Collection; id: number }) {
       if (tk && !isZero(tk.seed)) {
         setArt({ seed: tk.seed, slot: tk.slot });
         refresh();
+        onDrawn?.(tokenName(col.name, id, await book(col.address).catch(() => undefined), tk.seed ? tk : undefined));
       }
     }, 2000);
     return () => window.clearInterval(timer);

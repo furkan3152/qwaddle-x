@@ -2,7 +2,7 @@
  * What the gas server pays for. It holds one ordinary key with a few cents of OKB and can only
  * carry batches that a Nest's own key signed, so the worst a bug here can cost is that gas.
  */
-import { collectionAbi, heistAbi, marketAbi, nestAbi, nestFactoryAbi } from "@qwaddle/nest/abi";
+import { collectionAbi, heistAbi, marketAbi, nestAbi, nestFactoryAbi, twinAbi } from "@qwaddle/nest/abi";
 import { decodeFunctionData, type Abi, type Address, type Hex } from "viem";
 
 export interface Places {
@@ -11,6 +11,7 @@ export interface Places {
   /** Our own gas-paying address. */
   payer: Address;
   heist?: Address;
+  twin?: Address;
   /** Asked of the chain. */
   isNest: (a: Address) => Promise<boolean>;
   isCollection: (a: Address) => Promise<boolean>;
@@ -25,7 +26,7 @@ export interface Verdict {
 
 const same = (a: string, b?: string) => !!b && a.toLowerCase() === b.toLowerCase();
 const fnOf = (abi: Abi, data: Hex) => decodeFunctionData({ abi, data });
-const NO = "Not something we pay for";
+const NO = "We do not pay for this one.";
 export const MAX_CALLS = 6;
 /** Bytes of calldata: for free, and when the batch repays us. X Layer itself takes 128 KB. */
 export const MAX_FREE = 24_000;
@@ -39,6 +40,10 @@ export async function judge(to: Address, data: Hex, p: Places): Promise<Verdict>
     if (size > MAX_FREE || fnOf(heistAbi as Abi, data).functionName !== "attempt") throw new Error(NO);
     return { who: "heist", kind: "heist", repays: 0n };
   }
+  if (same(to, p.twin)) {
+    if (size > MAX_FREE || fnOf(twinAbi as Abi, data).functionName !== "take") throw new Error(NO);
+    return { who: "heist", kind: "heist", repays: 0n };
+  }
   let nest: string;
   let calls: { to: Address; value: bigint; data: Hex }[];
   if (same(to, p.nests)) {
@@ -49,6 +54,8 @@ export async function judge(to: Address, data: Hex, p: Places): Promise<Verdict>
   } else {
     if (!(await p.isNest(to))) throw new Error(NO);
     const d = fnOf(nestAbi as Abi, data);
+    // Someone who lost their key has no wallet to pay with either. Only the recovery key can make these work.
+    if (size <= MAX_FREE && ["startRecovery", "finishRecovery"].includes(d.functionName)) return { who: to.toLowerCase(), kind: "action", repays: 0n };
     if (d.functionName !== "execute") throw new Error(NO);
     nest = to.toLowerCase();
     calls = d.args![0] as typeof calls;

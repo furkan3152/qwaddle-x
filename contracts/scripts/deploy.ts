@@ -18,6 +18,10 @@
  * GENESIS_DOORS ("badge,list,public"). All doors start closed. A run with GENESIS_DOORS opens the
  * ones it names and closes the others, and can be repeated at any time.
  *
+ * Chicks: one free chick per PQSBT, and one for every holder of a Genesis penguin that stayed Unbroken
+ * for a day (HATCH_AFTER blocks, default 86,400). Every run adds the holders who got there since the
+ * last one, so run it once a day.
+ *
  * Money never goes to any of those. TREASURY_KEYS="<main id>,<recovery id>" names the Nest that
  * receives fees and royalties; both ids are public and shown on the "My Nest" page of the site.
  * Outside mainnet it may be left out, and the studio Nest stands in.
@@ -27,7 +31,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { executeDigest, mainKeyFrom, recoveryKeyFrom, signMain, type Call, type MainKey } from "@qwaddle/nest";
-import { collectionAbi, layersAbi, nestAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
+import { collectionAbi, heistAbi, layersAbi, nestAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
 import { ACCOUNT_REGISTRY, EOA_POLICY, ML_DSA_VALIDATORS, PQSBT } from "@qwaddle/nest/xlayer";
 import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
 import {
@@ -72,7 +76,7 @@ const target = { main: mainKeyFrom(toBytes(secrets.heist)), recovery: recoveryKe
 // ----------------------------------------------------------------- state
 
 const outFile = new URL(`../../app/public/deployments/${net.id}.json`, import.meta.url);
-type State = Partial<Record<"nests" | "renderer" | "layers" | "gallery" | "remote" | "implementation" | "qwaddle" | "market" | "studio" | "treasury" | "genesis" | "heistNest" | "heist", Address>> & {
+type State = Partial<Record<"nests" | "renderer" | "layers" | "gallery" | "remote" | "implementation" | "qwaddle" | "market" | "studio" | "treasury" | "genesis" | "chicks" | "heistNest" | "heist" | "twin", Address>> & {
   chainId: number; heistWalletKey?: Hex; heistPublicKey?: Hex; heistOldSignature?: Hex; block?: number; policy?: Address; registry?: Address; badge?: Address;
 };
 let state: State = existsSync(outFile) ? JSON.parse(readFileSync(outFile, "utf8")) : { chainId: net.id };
@@ -167,35 +171,50 @@ if (!state.market) save({ market: await pub.readContract({ address: hub, abi: qw
 
 // --------------------------------------------------------------- genesis
 
-const art = JSON.parse(readFileSync(new URL("../art/genesis.json", import.meta.url), "utf8")) as {
-  name: string; symbol: string; description: string; palette: string[]; categories: { name: string; traits: { name: string; weight: number; rle: string }[] }[];
-};
+interface ArtFile { name: string; symbol: string; description: string; palette: string[]; categories: { name: string; traits: { name: string; weight: number; rle: string }[] }[] }
 const SUPPLY = Number(process.env.GENESIS_SUPPLY ?? 555);
 const listFile = process.env.GENESIS_LIST;
 const list: Address[] = listFile ? JSON.parse(readFileSync(listFile, "utf8")) : [];
-if (!state.genesis) {
-  const config = {
-    name: art.name, symbol: art.symbol, description: art.description, link: "", art: 0, shuffled: false, maxSupply: SUPPLY,
-    reserve: Math.min(20, Math.floor(SUPPLY / 10)), royaltyBps: 500, payout: treasury,
-    terms: { passRoot: zeroHash, passStart: 0, badgeStart: 0, publicStart: 0, perAccount: 1, earlyPrice: 0n, publicPrice: 0n },
-  };
-  const { receipt } = await asNest("genesis", studio, house.main, [call(hub, qwaddleAbi, "createCollection", [config])]);
-  const [e] = parseEventLogs({ abi: qwaddleAbi, logs: receipt.logs, eventName: "CollectionCreated" });
-  save({ genesis: e.args.collection });
-}
-const genesis = state.genesis!;
-if (!(await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "isSealed" }))) {
-  const g = (f: string, args: unknown[]) => call(layers, layersAbi, f, [genesis, ...args]);
-  if ((await pub.readContract({ address: layers, abi: layersAbi, functionName: "paletteOf", args: [genesis] })) === "0x") {
+
+/** A collection of pixel layers made by the studio Nest, complete and sealed. Goes on where an earlier run stopped. */
+async function launch(key: "genesis" | "chicks", maxSupply: number, reserve: number, badgeStart: number): Promise<Address> {
+  const art = JSON.parse(readFileSync(new URL(`../art/${key}.json`, import.meta.url), "utf8")) as ArtFile;
+  if (!state[key]) {
+    const config = {
+      name: art.name, symbol: art.symbol, description: art.description, link: "", art: 0, shuffled: false, maxSupply, reserve, royaltyBps: 500, payout: treasury,
+      terms: { passRoot: zeroHash, passStart: 0, badgeStart, publicStart: 0, perAccount: 1, earlyPrice: 0n, publicPrice: 0n },
+    };
+    const { receipt } = await asNest(key, studio, house.main, [call(hub, qwaddleAbi, "createCollection", [config])]);
+    const [e] = parseEventLogs({ abi: qwaddleAbi, logs: receipt.logs, eventName: "CollectionCreated" });
+    save({ [key]: e.args.collection });
+  }
+  const at = state[key]!;
+  if (await pub.readContract({ address: at, abi: collectionAbi, functionName: "isSealed" })) return at;
+  const g = (f: string, args: unknown[]) => call(layers, layersAbi, f, [at, ...args]);
+  if ((await pub.readContract({ address: layers, abi: layersAbi, functionName: "paletteOf", args: [at] })) === "0x") {
     await asNest("palette and layers", studio, house.main, [g("setPalette", [`0x${art.palette.map((c) => c.slice(1)).join("")}`]), ...art.categories.map((c) => g("addCategory", [c.name]))]);
   }
   for (const [i, c] of art.categories.entries()) {
-    const have = (await pub.readContract({ address: layers, abi: layersAbi, functionName: "category", args: [genesis, BigInt(i)] })).traits.length;
+    const have = (await pub.readContract({ address: layers, abi: layersAbi, functionName: "category", args: [at, BigInt(i)] })).traits.length;
     const todo = c.traits.slice(have);
     if (todo.length) await asNest(`art: ${c.name}`, studio, house.main, [g("addTraits", [BigInt(i), todo.map((t) => t.name), todo.map((t) => t.weight), todo.map((t) => `0x${t.rle}`)])]);
   }
-  await asNest("sealed", studio, house.main, [call(genesis, collectionAbi, "seal")]);
+  await asNest("sealed", studio, house.main, [call(at, collectionAbi, "seal")]);
+  return at;
 }
+/** Publishes who may come through the list door, then opens it. */
+async function admit(at: Address, who: Address[], terms: Record<string, unknown>) {
+  const parts: Call[] = [call(at, collectionAbi, "clearList")];
+  for (let i = 0; i < who.length; i += 600) parts.push(call(at, collectionAbi, "publishList", [concat(who.slice(i, i + 600))]));
+  for (let i = 0; i < parts.length; i += 4) await asNest("the list", studio, house.main, parts.slice(i, i + 4));
+  await asNest("the list's door", studio, house.main, [call(at, collectionAbi, "setTerms", [{ ...terms, passRoot: StandardMerkleTree.of(who.map((a) => [a]), ["address"]).root }])]);
+}
+const termsNow = async (at: Address) => {
+  const [passRoot, passStart, badgeStart, publicStart, perAccount, earlyPrice, publicPrice] = await pub.readContract({ address: at, abi: collectionAbi, functionName: "terms" });
+  return { passRoot, passStart, badgeStart, publicStart, perAccount, earlyPrice, publicPrice };
+};
+
+const genesis = await launch("genesis", SUPPLY, Math.min(20, Math.floor(SUPPLY / 10)), 0);
 
 // ----------------------------------------------------------------- heist
 
@@ -219,25 +238,45 @@ if (!state.heist) {
   save({ heistWalletKey: secrets.heistWallet, heistPublicKey: target.main.publicKey, heistOldSignature: sig });
 }
 
+// The same penguin in that ordinary wallet, where the published key is enough.
+if (!state.twin) {
+  const at = { address: state.heist!, abi: heistAbi } as const;
+  await deploy("twin", "Twin.sol/Twin", [leaked.account.address, genesis, await pub.readContract({ ...at, functionName: "tokenId" })]);
+}
+
 // ----------------------------------------------------------------- doors
 
 const doors = process.env.GENESIS_DOORS?.split(",").map((x) => x.trim()).filter(Boolean);
 if (doors) {
   const unknown = doors.filter((x) => !["badge", "list", "public"].includes(x));
   if (unknown.length) throw new Error(`No such door: ${unknown.join(", ")}`);
-  const tree = list.length ? StandardMerkleTree.of(list.map((a) => [a]), ["address"]) : null;
-  const [oldRoot, passWas, badgeWas, publicWas, perAccount, earlyPrice, publicPrice] = await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "terms" });
-  const at = (d: string, was: number) => (doors.includes(d) ? was || 1 : 0);
-  const terms = {
-    passRoot: (tree?.root ?? oldRoot) as Hex, passStart: at("list", passWas), badgeStart: at("badge", badgeWas), publicStart: at("public", publicWas),
-    perAccount, earlyPrice, publicPrice,
-  };
-  if (tree) {
-    const parts: Call[] = [call(genesis, collectionAbi, "clearList")];
-    for (let i = 0; i < list.length; i += 600) parts.push(call(genesis, collectionAbi, "publishList", [concat(list.slice(i, i + 600))]));
-    for (const p of parts) await asNest("the list", studio, house.main, [p]);
+  const was = await termsNow(genesis);
+  const at = (d: string, before: number) => (doors.includes(d) ? before || 1 : 0);
+  const terms = { ...was, passStart: at("list", was.passStart), badgeStart: at("badge", was.badgeStart), publicStart: at("public", was.publicStart) };
+  if (list.length) await admit(genesis, list, terms);
+  else await asNest(`doors open: ${doors.join(", ") || "none"}`, studio, house.main, [call(genesis, collectionAbi, "setTerms", [terms])]);
+}
+// ---------------------------------------------------------------- chicks
+
+const chicks = await launch("chicks", 2_000, 0, 1); // the badge door is open from the start
+{
+  const AFTER = BigInt(process.env.HATCH_AFTER ?? 86_400);
+  const minted = BigInt(await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "totalMinted" }));
+  const now = await pub.getBlockNumber();
+  const c = { address: chicks, abi: collectionAbi } as const;
+  const parts = await Promise.all(Array.from({ length: Number(await pub.readContract({ ...c, functionName: "listParts" })) }, (_, i) => pub.readContract({ ...c, functionName: "listPart", args: [BigInt(i)] })));
+  const known = parts.flatMap((p) => p.slice(2).match(/.{40}/g) ?? []).map((a) => `0x${a}`);
+  const seen = new Set(known);
+  const rows = minted ? await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "tokens", args: [1n, minted] }) : [];
+  for (const [i, t] of rows.entries()) {
+    const owner = t.owner.toLowerCase();
+    if (t.history !== 0 || seen.has(owner) || [studio, heistNest].some((x) => x.toLowerCase() === owner)) continue;
+    const born = await pub.readContract({ address: genesis, abi: collectionAbi, functionName: "drawBlockOf", args: [BigInt(i + 1)] });
+    if (now - born >= AFTER) seen.add(owner);
   }
-  await asNest(`doors open: ${doors.join(", ") || "none"}`, studio, house.main, [call(genesis, collectionAbi, "setTerms", [terms])]);
+  const fresh = [...seen].slice(known.length);
+  console.log(`  chicks: ${known.length} holders on the list, ${fresh.length} new`);
+  if (fresh.length) await admit(chicks, [...seen] as Address[], { ...(await termsNow(chicks)), passStart: 1 });
 }
 console.log(`\nDone. Spent ${formatEther(spent)} OKB. Addresses: app/public/deployments/${net.id}.json`);
 

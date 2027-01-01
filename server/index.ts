@@ -36,14 +36,14 @@ const account = privateKeyToAccount((process.env.GAS_KEY as Hex | undefined) ?? 
 const wallet = createWalletClient({ account, chain, transport: http(RPC) });
 
 const places = {
-  nests: d.nests!, market: d.market!, heist: d.heist, payer: account.address,
+  nests: d.nests!, market: d.market!, heist: d.heist, twin: d.twin, payer: account.address,
   isNest: (a: Address) => pub.readContract({ address: d.nests!, abi: nestFactoryAbi, functionName: "isNest", args: [a] }),
   isCollection: (a: Address) => pub.readContract({ address: d.qwaddle!, abi: qwaddleAbi, functionName: "isCollection", args: [a] }),
 };
 const HOUR = 3_600_000;
 const PROXIES = Number(process.env.PROXIES ?? 0);
 const perNest = new Limit(30, 24 * HOUR);
-const perPlace = { mint: new Limit(5, 24 * HOUR), action: new Limit(40, 24 * HOUR), heist: new Limit(12, HOUR), paid: new Limit(1500, 24 * HOUR) };
+const perPlace = { mint: new Limit(12, 24 * HOUR), action: new Limit(40, 24 * HOUR), heist: new Limit(20, HOUR), paid: new Limit(1500, 24 * HOUR) };
 const knocks = new Limit(90, 60_000); // before anything that costs us a question to the chain
 /**
  * Shares of the day's money, so that a crowd at one door cannot shut the others. "paid" is money at

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { encodeFunctionData, parseEther, zeroHash } from "viem";
-import { BROKEN, NO_PASS, TRUSTED, UNBROKEN, mainKey, recoveryKey, world } from "./kit.ts";
+import { encodeAbiParameters, encodeFunctionData, keccak256, parseAbiParameters, parseEther, zeroHash } from "viem";
+import { BROKEN, CHAIN, NO_PASS, TRUSTED, UNBROKEN, mainKey, recoveryKey, world } from "./kit.ts";
 
 describe("Minting", () => {
   it("only a quantum-safe account can mint or launch", async () => {
@@ -235,6 +235,25 @@ describe("Heist", () => {
     const [last] = await heist.read.attempts([0n, 5n]);
     assert.equal(last.reason, encodeFunctionData({ abi: [{ type: "function", name: "BadSignature", inputs: [], outputs: [], stateMutability: "view" }] }));
     assert.equal((await c.read.ownerOf([1n])).toLowerCase(), target.address.toLowerCase());
+  });
+
+  it("the same key really takes the twin in the ordinary wallet, again and again", async () => {
+    const w = await world();
+    const c = await w.launch(await w.openNest(1));
+    await (await w.openNest(2)).run([w.call(c, "mint", [1n, NO_PASS])]);
+    await w.networkHelpers.mine(2);
+    await c.write.reveal([1n]);
+    const home = w.alice.account.address;
+    const twin = await w.viem.deployContract("Twin", [home, c.address, 1n]);
+    const message = { raw: keccak256(encodeAbiParameters(parseAbiParameters("string, uint256, address, address"), ["Take the twin", BigInt(CHAIN), twin.address, w.thief.account.address])) };
+    const signature = await w.alice.signMessage({ message });
+    await twin.write.take([w.thief.account.address, signature], { account: w.bob.account }); // anyone may carry it
+    await twin.write.transferFrom([home, w.thief.account.address, 1n], { account: w.alice.account }); // or the wallet itself
+    assert.equal(await twin.read.taken(), 2n);
+    assert.equal((await twin.read.ownerOf([1n])).toLowerCase(), home.toLowerCase()); // back for the next visitor
+    assert.equal(await twin.read.tokenURI([1n]), await c.read.tokenURI([1n]));
+    const forged = await w.thief.signMessage({ message });
+    await w.viem.assertions.revertWithCustomError(twin.write.take([w.thief.account.address, forged]), twin, "BadSignature");
   });
 
   it("would really hand it over to someone with the real key", async () => {

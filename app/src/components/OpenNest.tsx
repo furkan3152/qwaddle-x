@@ -1,6 +1,6 @@
 /**
- * Opening a Nest: write down the recovery code, then make the key with a fingerprint (or a
- * password where passkeys cannot do it). Nothing is sent to the chain here: the Nest is
+ * Opening a Nest: make the key with a fingerprint (or a password where passkeys cannot do it), then
+ * save the two lines that bring the Nest back. Nothing is sent to the chain here: the Nest is
  * deployed by its first action.
  */
 import { useEffect, useState, type FormEvent } from "react";
@@ -21,20 +21,22 @@ import { Qelvin } from "./Qelvin";
 
 type Step = "start" | "code" | "password" | "unlock";
 
-export function RecoveryCode({ code }: { code: string }) {
+export function RecoveryCode({ code, nest }: { code: string; nest: string }) {
+  const text = `Nest address: ${nest}\nRecovery code: ${code}`;
   const [copied, setCopied] = useState(false);
   const file = () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([`Qwaddle recovery code (chain ${CHAIN_ID})\n\n${code}\n\nIt can replace a lost key after a two-day wait. Keep it offline. Anyone who has it can start that wait.\n`], { type: "text/plain" }));
+    a.href = URL.createObjectURL(new Blob([`Qwaddle, X Layer (chain ${CHAIN_ID})\n\n${text}\n\nIf you lose your device: open the site, My Nest, "I lost my key", and enter both.\nYour Nest gets a new key after two days. Keep this offline. Anyone who has it can start that wait.\n`], { type: "text/plain" }));
     a.download = "qwaddle-recovery-code.txt";
     a.click();
     URL.revokeObjectURL(a.href);
   };
   return (
     <div className="stack">
+      <div className="x-nestline"><span className="muted small">Nest address</span><span className="mono small">{nest}</span></div>
       <div className="x-code mono" aria-label="Recovery code">{code.split("-").map((g, i) => <span key={i}>{g}</span>)}</div>
       <div className="row">
-        <Button size="sm" icon="copy" onClick={() => void navigator.clipboard.writeText(code).then(() => setCopied(true))}>{copied ? "Copied" : "Copy"}</Button>
+        <Button size="sm" icon="copy" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>{copied ? "Copied" : "Copy"}</Button>
         <Button size="sm" icon="download" onClick={file}>Save as a file</Button>
       </div>
     </div>
@@ -48,6 +50,7 @@ export function OpenNestDialog() {
   const [code, setCode] = useState("");
   const [kept, setKept] = useState(false);
   const [recovery, setRecovery] = useState<Promise<Hex> | null>(null);
+  const [made, setMade] = useState<{ nest: SavedNest; publicKey: Hex } | null>(null);
   const [passkey, setPasskey] = useState(true);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -59,6 +62,12 @@ export function OpenNestDialog() {
     setError(null);
     setPassword("");
     setKept(false);
+    setMade(null);
+    if (!saved) {
+      const c = newRecoveryCode();
+      setCode(c);
+      setRecovery(recoveryIdOf(recoverySecret(c))); // takes a second, so it starts before anyone presses a button
+    }
     void passkeysLikely().then(setPasskey);
   }, [open, saved]);
 
@@ -79,25 +88,19 @@ export function OpenNestDialog() {
     }
   };
 
-  const begin = () => {
-    const c = newRecoveryCode();
-    setCode(c);
-    setRecovery(recoveryIdOf(recoverySecret(c))); // takes a second, so it runs while the code is read
-    setStep("code");
-  };
-
   const settle = async (secret: Uint8Array, recoveryId: Hex, how: Partial<SavedNest>, known?: Hex | null) => {
     const k = await unlockWith(secret);
     const nest = known ?? (await nestAddress(k.id, recoveryId));
     if ((await nestInfo(nest, { main: k.id, recovery: recoveryId })).main !== k.id) throw new Error("This key no longer opens its Nest: a recovery replaced it. Use the newer key.");
-    adopt({ nest, firstMain: k.id, firstRecovery: recoveryId, main: k.id, how: "passkey", ...how }, k.publicKey);
-    close();
+    return { nest: { nest, firstMain: k.id, firstRecovery: recoveryId, main: k.id, how: "passkey", ...how } as SavedNest, publicKey: k.publicKey };
   };
+  const finish = (m: { nest: SavedNest; publicKey: Hex }) => { adopt(m.nest, m.publicKey); close(); };
 
   const withPasskey = () => attempt(async () => {
     const id = await recovery!;
-    const made = await createPasskey(id, `Qwaddle Nest ${new Date().toISOString().slice(0, 10)}`);
-    await settle(made.secret, id, { how: "passkey", credential: made.credential });
+    const key = await createPasskey(id, `Qwaddle Nest ${new Date().toISOString().slice(0, 10)}`);
+    setMade(await settle(key.secret, id, { how: "passkey", credential: key.credential }));
+    setStep("code");
   });
 
   const withPassword = (e: FormEvent) => {
@@ -106,14 +109,15 @@ export function OpenNestDialog() {
       if (password.length < 10) throw new Error("Use at least 10 characters");
       const secret = randomSecret();
       const box = await lockInBox(secret, password);
-      await settle(secret, await recovery!, { how: "password", box });
+      setMade(await settle(secret, await recovery!, { how: "password", box }));
+      setStep("code");
     });
   };
 
   const again = () => attempt(async () => {
     const got = await usePasskey();
     if (!got.recoveryId) throw new Error("That passkey was not made by Qwaddle");
-    await settle(got.secret, got.recoveryId, { how: "passkey", credential: got.credential }, got.nest);
+    finish(await settle(got.secret, got.recoveryId, { how: "passkey", credential: got.credential }, got.nest));
   });
 
   const reopen = (e?: FormEvent) => {
@@ -139,43 +143,41 @@ export function OpenNestDialog() {
   }
 
   return (
-    <Modal open={open} onClose={close} title={step === "start" ? "Open your Nest" : step === "code" ? "1 of 2: your recovery code" : "2 of 2: your password"} dismissible={!busy}>
+    <Modal open={open} onClose={close} title={step === "code" ? "Save these two lines" : step === "password" ? "Choose a password" : "Your NFT needs a home"} dismissible={!busy && step !== "code"}>
       {step === "start" && (
         <div className="stack loose">
           <div className="row loose">
             <Qelvin pose="wave" size={80} />
-            <p>A Nest is an account on X Layer with no ordinary key at all. Its key is ML-DSA-65, a public standard built to resist quantum computers. It is made on this device, and X Layer checks every signature.</p>
+            <p>A <b>Nest</b> is your own account on X Layer. It opens with your fingerprint or a password, not with a wallet.</p>
           </div>
           <ul className="x-list">
-            <li><Icon name="check" /> No seed phrase and no wallet needed to start</li>
-            <li><Icon name="check" /> A second, hash-based key can bring you back if you lose this one</li>
-            <li><Icon name="check" /> We never see either key and cannot open your Nest</li>
+            <li><Icon name="check" /> Two short steps, then you go on where you were</li>
+            <li><Icon name="check" /> No wallet and no seed phrase</li>
+            <li><Icon name="check" /> If you lose this device, a recovery code brings you back</li>
+            <li><Icon name="check" /> We never see your key</li>
           </ul>
           {problem}
-          <Button variant="primary" block onClick={begin} icon="shield" data-autofocus>Make my Nest</Button>
-          {passkey && <Button variant="ghost" block onClick={() => void again()} loading={busy} icon="key">I already have one on another device</Button>}
-        </div>
-      )}
-      {step === "code" && (
-        <div className="stack loose">
-          <p>If you ever lose this device, this code can give your Nest a new key after a two-day wait. We cannot show it again.</p>
-          <RecoveryCode code={code} />
-          <Checkbox checked={kept} onChange={setKept}>I saved it somewhere safe, not only on this device</Checkbox>
-          {passkey && <p className="hint">Your device will ask for your fingerprint, face or PIN.</p>}
-          {problem}
-          <Button variant="primary" block disabled={!kept} loading={busy} icon={passkey ? "key" : "arrow"} onClick={() => (passkey ? void withPasskey() : setStep("password"))}>
-            {passkey ? "Make my key" : "Next"}
-          </Button>
-          {passkey && <Button variant="ghost" size="sm" disabled={!kept || busy} onClick={() => setStep("password")}>Use a password instead</Button>}
+          <Button variant="primary" block onClick={() => (passkey ? void withPasskey() : setStep("password"))} loading={busy} icon="shield" data-autofocus>Make my Nest</Button>
+          {passkey && <Button variant="ghost" block disabled={busy} onClick={() => setStep("password")}>Use a password instead</Button>}
+          {passkey && <Button variant="ghost" block onClick={() => void again()} disabled={busy} icon="key">I already have one on another device</Button>}
+          <p className="hint">Its key is ML-DSA-65, a public standard built to resist quantum computers. X Layer checks every signature.</p>
         </div>
       )}
       {step === "password" && (
         <form className="stack loose" onSubmit={withPassword}>
-          <p>The password locks your key inside this browser. If you clear the browser or lose it, use your recovery code.</p>
+          <p>The password locks your key inside this browser. It opens your Nest only here. Anywhere else, use the recovery code you get next.</p>
           <Field label="Password" hint="At least 10 characters">{(id, by) => <Input id={id} aria-describedby={by} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} data-autofocus />}</Field>
           {problem}
           <Button type="submit" variant="primary" block loading={busy} icon="lock">Create the key</Button>
         </form>
+      )}
+      {step === "code" && made && (
+        <div className="stack loose">
+          <p>If you lose this device, these two lines bring your Nest back after two days. We cannot show the code again.</p>
+          <RecoveryCode code={code} nest={made.nest.nest} />
+          <Checkbox checked={kept} onChange={setKept}>I saved both somewhere safe, not only on this device</Checkbox>
+          <Button variant="primary" block disabled={!kept} icon="arrow" onClick={() => finish(made)}>Continue</Button>
+        </div>
       )}
     </Modal>
   );

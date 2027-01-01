@@ -844,7 +844,7 @@ button.chip:hover { --fr: var(--frame-2); }
 .steps li.now { color: var(--text); }
 .steps li.now::before { background: var(--ice); box-shadow: none; animation: blink-px 1s steps(1, end) infinite; }
 @media (max-width: 639px) {
-  .toasts { left: var(--s-4); right: var(--s-4); width: auto; top: auto; bottom: calc(var(--bottom-bar-h) + var(--s-3) + env(safe-area-inset-bottom, 0px)); }
+  .toasts { left: var(--s-4); right: var(--s-4); width: auto; top: calc(var(--header-h) + var(--s-2)); }
   /* A sheet or dialog is open: its actions sit at the bottom, so the stack moves to the top
    * and shows only the newest toast, never covering the sheet's buttons. It also stops short
    * of the header's right end, where the Close button (44px, inset --s-6) is, so a tall or

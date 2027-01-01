@@ -6,7 +6,7 @@ import { BirthSignature } from "../components/BirthSignature";
 import { Button, ButtonLink } from "../components/Button";
 import { Field, Input, PriceInput } from "../components/Form";
 import { Icon } from "../components/Icon";
-import { Addr, colLink, HistoryMark, HolderMark, itemLink, LoadError, okb, okbExact, TokenImg, useBook, useLoad } from "../components/kit";
+import { Addr, colLink, HistoryLadder, HolderMark, itemLink, LoadError, okb, okbExact, TokenImg, useBook, useLoad } from "../components/kit";
 import { Modal } from "../components/Overlay";
 import { Badge, Callout, EmptyState, Skeleton } from "../components/parts";
 import { tokenName, tokenTraits } from "../lib/books";
@@ -71,7 +71,7 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
         <div className="stack loose">
           <div>
             <h1 className="h-lg">{name || <Skeleton w={280} h={36} />}</h1>
-            {col && <p className="row wrap-row small"><a className="link" href={`#${colLink(address)}`}>{col.name}</a> #{id} {col.isGenesis && <Badge tone="gold">By Qwaddle</Badge>}</p>}
+            {col && <p className="row wrap-row small x-of"><a className="link" href={`#${colLink(address)}`}>{col.name}</a>{!name.endsWith(`#${id}`) && ` #${id}`} {col.isGenesis && <Badge tone="gold">By Qwaddle</Badge>}</p>}
             {token && <p className="row wrap-row x-own">Held by <Addr a={token.owner} mine={mine} /> <HolderMark kind={data?.holder} /></p>}
           </div>
           <section className="panel x-buy" aria-label="Price">
@@ -97,7 +97,7 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
           {token && (
             <section className="panel x-history" aria-labelledby="hist">
               <h2 id="hist" className="h-sm">Quantum history</h2>
-              <HistoryMark history={token.history} long />
+              <HistoryLadder now={token.history} />
               <p className="muted small">
                 {token.history === "unbroken"
                   ? token.moves ? `It changed hands ${token.moves === 1 ? "once" : `${token.moves} times`}, always from Nest to Nest.` : "It has stayed in the Nest it was minted into."
@@ -106,7 +106,6 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
               </p>
             </section>
           )}
-          {token?.seed && col && <BirthSignature collection={address} id={id} name={name} path={itemLink(address, id)} />}
           {(!book || book.kind === "layers" || traits.length > 0) && <section className="panel" aria-labelledby="traits">
             <div className="panel-h"><Icon name="layers" className="faint" /><h2 id="traits">Traits</h2></div>
             <div className="panel-b">
@@ -123,6 +122,7 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
               ) : <Skeleton h={120} />}
             </div>
           </section>}
+          {token?.seed && col && <BirthSignature collection={address} id={id} name={name} path={itemLink(address, id)} />}
         </div>
       </div>
       <section className="section" aria-labelledby="item-acts">
@@ -139,7 +139,7 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
 function Deliver({ to, setTo }: { to: string | null; setTo: (t: string | null) => void }) {
   const ok = !!to && isAddress(to);
   const { data: kind } = useLoad(async () => (ok ? holderKind(to as Address) : null), [to]);
-  if (to === null) return <button type="button" className="x-linkbtn small" onClick={() => setTo("")}>Deliver to my OKX post-quantum account instead</button>;
+  if (to === null) return <button type="button" className="x-linkbtn small" onClick={() => setTo("")}>Send it to my OKX post-quantum account instead</button>;
   return (
     <div className="stack x-deliver">
       <Field label="Account that receives it" error={to && !ok ? "That is not an address" : null}>{(fid) => <Input id={fid} mono placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value.trim())} />}</Field>
@@ -190,7 +190,7 @@ function SendModal({ open, close, col, id, name, as }: ModalProps) {
   return (
     <Modal open={open} onClose={close} title={`Send ${name}`} footer={<><Button onClick={close}>Cancel</Button><Button variant={kind === "ordinary" ? "danger" : "primary"} disabled={!ok || !kind} loading={!!busy} onClick={() => void go()}>{kind === "ordinary" ? "Send and break its history" : "Send"}</Button></>}>
       <div className="stack loose">
-        <Field label="To" hint="To a Nest it stays Unbroken. In an OKX post-quantum account it becomes Trusted. Anywhere else, Broken." error={to && !isAddress(to) ? "That is not an address" : null}>{(fid) => <Input id={fid} mono placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value.trim())} data-autofocus />}</Field>
+        <Field label="To" hint="Send it to another Nest and it keeps its clean record. In an ordinary wallet it is marked Broken forever, because a stolen key could move it there." error={to && !isAddress(to) ? "That is not an address" : null}>{(fid) => <Input id={fid} mono placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value.trim())} data-autofocus />}</Field>
         {ok && kind && <HolderMark kind={kind} />}
         {ok && kind === "ordinary" && <Callout tone="danger" icon="alert">An old-style key controls that address, or it is a Nest that has not been used yet. The NFT will be marked Broken forever.</Callout>}
       </div>

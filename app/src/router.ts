@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Address } from "viem";
 import { leaveOverlaysTo } from "./lib/overlayHistory";
 
-/** #/, #/c/<address>, #/c/<address>/<id>, #/create, #/nest, #/heist, #/check, #/check/<address>. */
+/** #/, #/c/<address>, #/c/<address>/<id>, #/create, #/nest, #/heist, #/stats, #/check, #/check/<address>. */
 export type Route =
   | { page: "explore" }
   | { page: "collection"; address: Address }
@@ -10,6 +10,7 @@ export type Route =
   | { page: "create" }
   | { page: "nest" }
   | { page: "heist" }
+  | { page: "stats" }
   | { page: "check"; address?: Address }
   | { page: "notfound" };
 
@@ -22,7 +23,7 @@ export function parse(hash: string): Route {
     if (/^\d{1,5}$/.test(c)) return { page: "item", address: addr, id: Number(c) };
   }
   if (a === "check" && !c) return b && !addr ? { page: "notfound" } : { page: "check", address: addr ?? undefined };
-  if ((a === "create" || a === "nest" || a === "heist") && !b) return { page: a };
+  if ((a === "create" || a === "nest" || a === "heist" || a === "stats") && !b) return { page: a };
   return { page: "notfound" };
 }
 

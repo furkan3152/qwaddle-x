@@ -12,7 +12,7 @@ import { Callout, CopyAddress, EmptyState, Kicker, SectionHead, Skeleton, Stat }
 import { Qelvin } from "../components/Qelvin";
 import { CHAIN_ID } from "../lib/config";
 import { isOpen, ownPlace } from "../lib/passes";
-import { collections, collectionsOf, listingsIn, same, tokens } from "../lib/data";
+import { collections, collectionsBy, collectionsOf, listingsIn, same, tokens } from "../lib/data";
 import { ethInputError, parseEthInput } from "../lib/ethText";
 import { createPasskey, mainIdOf, newRecoveryCode, NoPrf, passkeysLikely, recoveryIdOf, recoverySecret, signRecoveryWith, type SavedNest, save, usePasskey, unlockWith, randomSecret, lockInBox } from "../lib/keys";
 import { call } from "../lib/nest";
@@ -20,7 +20,7 @@ import { explain, reader } from "../lib/chain";
 import { useApp } from "../state";
 
 export function NestPage() {
-  const { saved, nest, unlocked, setDialog, lockNest, forgetNest, act, busy } = useApp();
+  const { deployment, saved, nest, unlocked, setDialog, lockNest, forgetNest, act, busy } = useApp();
   const { data, error, retry } = useLoad(async () => {
     if (!saved) return null;
     const cols = await collectionsOf(saved.nest);
@@ -29,15 +29,17 @@ export function NestPage() {
     // Lists this Nest is on, and has not used yet.
     const open = (await collections()).filter((c) => c.totalMinted < c.maxSupply && isOpen(c.terms.passStart));
     const places = (await Promise.all(open.map(async (c) => ((await ownPlace(c, saved.nest).catch(() => null)) ? c : null)))).filter((c) => !!c);
-    return { mine, live, places };
+    const made = await collectionsBy(saved.nest);
+    return { mine, live, places, made };
   }, [saved?.nest], 30_000);
   const [modal, setModal] = useState<"out" | "code" | null>(null);
 
   if (!saved) {
     return (
       <div className="page">
-        <EmptyState as="h1" pose="wave" title="Your Nest will live here" action={<Button variant="primary" size="lg" icon="shield" onClick={() => setDialog("open-nest")}>Open a Nest</Button>}>
-          An account on X Layer that no ordinary wallet key can open. It takes about a minute and costs nothing.
+        <EmptyState as="h1" pose="wave" title="Your Nest will live here" action={<div className="row wrap-row x-center"><Button variant="primary" size="lg" icon="shield" onClick={() => setDialog("open-nest")}>Make a Nest</Button><Button size="lg" icon="key" onClick={() => setDialog("open-nest")}>I already have one</Button></div>}>
+          Your own account on X Layer. It opens with your fingerprint or a password, and no wallet key can touch it. It takes a minute and costs nothing.
+          <br /><span className="small faint">Made one with a password? It opens only in that browser. Anywhere else, use your recovery code.</span>
         </EmptyState>
         <Recover />
       </div>
@@ -60,6 +62,7 @@ export function NestPage() {
           <h1 className="h-lg">My Nest</h1>
           <CopyAddress address={saved.nest} chars={6} label="Copy my Nest's address" />
           <p className="muted small">{nest && !nest.deployed ? "It goes live on X Layer with your first mint or purchase. Do not send NFTs to it before that." : "Send NFTs or OKB on X Layer to this address. With some OKB in it, it pays its own gas."}</p>
+          {!unlocked && <p className="muted small">Locked is normal. We ask for your {saved.how === "passkey" ? "fingerprint" : "password"} when you sell or send.</p>}
         </div>
         <div className="x-nest-stats">
           <Stat label="Balance" value={nest ? okb(nest.balance) : "…"} unit="OKB" />
@@ -79,6 +82,9 @@ export function NestPage() {
         ) : <EmptyState compact title="Empty for now" action={<a className="btn primary" href="#/">Mint one</a>} />}
       </section>
 
+      {deployment?.chicks && !data?.places.some((c) => same(c.address, deployment.chicks)) && data?.mine.some(({ col, token }) => col.isGenesis && token.history === "unbroken") && !data.mine.some(({ col }) => same(col.address, deployment.chicks)) && (
+        <Callout icon="clock">Your penguin is still Unbroken. Once it has been for a day, a free <a className="link" href={`#${colLink(deployment.chicks)}`}>chick</a> waits for you here. We add new holders once a day.</Callout>
+      )}
       {!!data?.places.length && (
         <section className="section" aria-labelledby="places">
           <SectionHead id="places" title="You are on their list" />
@@ -90,22 +96,29 @@ export function NestPage() {
         </section>
       )}
 
+      {!!data?.made.length && (
+        <section className="section" aria-labelledby="made">
+          <SectionHead id="made" title="Collections you made" />
+          <ul className="x-places">
+            {data.made.map((c) => (
+              <li key={c.address}><a className="panel x-place" href={`#${c.isSealed ? colLink(c.address) : "/create"}`}>{c.isSealed && <CollectionAvatar col={c.address} />}<b>{c.name}</b><span className="muted small">{c.isSealed ? `${int(c.totalMinted)} of ${int(c.maxSupply)} minted` : "Not finished"}</span></a></li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="section" aria-labelledby="keys">
-        <SectionHead id="keys" title="Keys" />
-        <div className="x-keys">
-          <div className="panel x-key">
-            <h3 className="h-sm"><Icon name="key" /> Main key: ML-DSA-65</h3>
-            <p className="muted small">Signs everything this Nest does. {saved.how === "passkey" ? "It comes from your passkey; nothing is stored here." : "It is stored in this browser, locked by your password."}</p>
-            <p className="mono small faint x-keyid">{nest?.main ?? saved.main}</p>
+        <SectionHead id="keys" title="Your key and your recovery code" />
+        <p className="muted x-keynote">{saved.how === "passkey" ? "Your key comes from your passkey. Nothing is stored here." : "Your key is stored in this browser, locked by your password."} If you lose it, your recovery code gives this Nest a new key after two days. You can stop that wait if it was not you.</p>
+        <Button size="sm" onClick={() => setModal("code")} disabled={!nest?.deployed}>Make a new recovery code</Button>
+        <details className="panel x-recover x-tech">
+          <summary><Icon name="settings" /> Technical details</summary>
+          <div className="stack loose">
+            <div><b>Main key, ML-DSA-65</b><p className="mono small faint x-keyid">{nest?.main ?? saved.main}</p></div>
+            <div><b>Recovery key, SLH-DSA-SHA2-128s</b><p className="small muted">Different mathematics, so a break in one does not open the other.</p><p className="mono small faint x-keyid">{nest?.recovery ?? saved.firstRecovery}</p></div>
+            <div><Button size="sm" variant="danger-ghost" onClick={() => { if (confirm("Forget this Nest in this browser? You need your passkey or your recovery code to open it again.")) forgetNest(); }}>Forget this Nest on this device</Button></div>
           </div>
-          <div className="panel x-key">
-            <h3 className="h-sm"><Icon name="refresh" /> Recovery key: SLH-DSA-SHA2-128s</h3>
-            <p className="muted small">Your recovery code. It can only replace a lost main key, after two days, and you can stop it. It uses different mathematics, so a break in one does not open the other.</p>
-            <p className="mono small faint x-keyid">{nest?.recovery ?? saved.firstRecovery}</p>
-            <Button size="sm" onClick={() => setModal("code")} disabled={!nest?.deployed}>Make a new code</Button>
-          </div>
-        </div>
-        <p className="x-foot"><Button size="sm" variant="danger-ghost" onClick={() => { if (confirm("Forget this Nest in this browser? You need your passkey or your recovery code to open it again.")) forgetNest(); }}>Forget this Nest on this device</Button></p>
+        </details>
       </section>
       <TakeOut open={modal === "out"} close={() => setModal(null)} />
       <NewCode open={modal === "code"} close={() => setModal(null)} />
@@ -142,7 +155,7 @@ function NewCode({ open, close }: { open: boolean; close: () => void }) {
   };
   return (
     <Modal open={open} onClose={close} title="A new recovery code" footer={<><Button onClick={close}>Cancel</Button><Button variant="primary" loading={!!busy} onClick={() => void go()}>I saved it, use it</Button></>}>
-      <div className="stack loose"><p>Save this one first. The old code stops working as soon as the change is confirmed.</p>{code && <RecoveryCode code={code} />}</div>
+      <div className="stack loose"><p>Save this one first. The old code stops working as soon as the change is confirmed.</p>{code && <RecoveryCode code={code} nest={saved!.nest} />}</div>
     </Modal>
   );
 }

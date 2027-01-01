@@ -19,7 +19,7 @@ export function ActivityTable({ rows, cols }: { rows: Activity[]; cols: Map<stri
         {rows.map((r, i) => (
           <tr key={`${r.time}-${i}`}>
             <Td><span className={`ev ev-${r.kind}`}><Icon name={KIND[r.kind][0]} size="sm" /> {KIND[r.kind][1]}</span></Td>
-            <Td><a className="ev-name" href={`#${itemLink(r.collection, r.tokenId)}`}><span className="hide-m">{cols.get(r.collection.toLowerCase())?.name ?? "NFT"} </span>#{r.tokenId}</a></Td>
+            <Td><a className="ev-name" href={`#${itemLink(r.collection, r.tokenId)}`}>{cols.get(r.collection.toLowerCase())?.name ?? "NFT"} #{r.tokenId}</a></Td>
             <Td num>{r.price ? `${okbExact(r.price)} OKB` : <span className="faint">—</span>}</Td>
             <Td hideM>{who(r.from)}</Td>
             <Td hideM>{who(r.to)}</Td>
