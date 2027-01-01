@@ -24,10 +24,12 @@ Press one button and the key is used on both. The [first penguin](contracts/src/
 
 1. **Open a Nest.** A fingerprint or a password makes an ML-DSA-65 key on your device. The Nest is an account with no ordinary key at all. No wallet, no seed phrase, no OKB.
 2. **Mint into it.** Collections mint only to quantum-safe accounts, and only after X Layer has checked the signature.
-3. **Trade from it.** An NFT stays in the Nest while it is listed. A buyer can pay from any wallet; the NFT lands in the buyer's own Nest.
+3. **Trade from it.** Search, trending collections, filters by price, trait and quantum history, rarity ranks and one-click buying, all read straight from X Layer. An NFT stays in the Nest while it is listed. A buyer can pay from any wallet; the NFT lands in the buyer's own Nest.
 4. **Launch your own.** Drop in finished images with a CSV of traits, mix pixel layers, or point at a folder on IPFS. Choose who goes first: a pasted list, the holders of another collection, or everyone with X Layer's PQSBT. Images and pixel art are stored whole on X Layer.
 5. **Come back.** A Genesis penguin that stays in its Nest for a day, still Unbroken, brings its holder a free chick. The list is worked out from the chain, by [code](server/hatch.ts) whose key can hand out chicks and nothing else. PQSBT holders can take one straight away.
 6. **Lose the key and keep the Nest.** A recovery code starts a two-day wait, then gives the Nest a new key. We pay that gas too. The old device shows an alarm and can stop it.
+
+![A collection on Qwaddle](docs/collection.png)
 
 Two things you will not find on another marketplace:
 
