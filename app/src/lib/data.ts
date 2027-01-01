@@ -128,6 +128,9 @@ export async function collectionsOf(who: Address): Promise<Collection[]> {
   return (await Promise.all(mine.map(collection))).filter((c): c is Collection => !!c);
 }
 
+/** Who holds a collection now, each once. */
+export const holdersOf = async (col: Collection): Promise<Address[]> => [...new Set((await tokens(col)).map((t) => t.owner))];
+
 /** A collection this creator began under this name and has not finished, if the page closed too early to note its address. */
 export async function unfinished(creator: Address, name: string): Promise<Address | null> {
   for await (const page of addresses(100)) {

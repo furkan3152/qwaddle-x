@@ -5,13 +5,14 @@ import { useEffect, useState } from "react";
 import { Button } from "../components/Button";
 import { Field, Input, PriceInput } from "../components/Form";
 import { Icon } from "../components/Icon";
-import { int, LoadError, NftCard, okb, useLoad } from "../components/kit";
+import { CollectionAvatar, colLink, int, LoadError, NftCard, okb, useLoad } from "../components/kit";
 import { RecoveryCode } from "../components/OpenNest";
 import { Modal } from "../components/Overlay";
 import { Callout, CopyAddress, EmptyState, Kicker, SectionHead, Skeleton, Stat } from "../components/parts";
 import { Qelvin } from "../components/Qelvin";
 import { CHAIN_ID } from "../lib/config";
-import { collectionsOf, listingsIn, same, tokens } from "../lib/data";
+import { isOpen, ownPlace } from "../lib/passes";
+import { collections, collectionsOf, listingsIn, same, tokens } from "../lib/data";
 import { ethInputError, parseEthInput } from "../lib/ethText";
 import { createPasskey, mainIdOf, newRecoveryCode, NoPrf, passkeysLikely, recoveryIdOf, recoverySecret, signRecoveryWith, type SavedNest, save, usePasskey, unlockWith, randomSecret, lockInBox } from "../lib/keys";
 import { call } from "../lib/nest";
@@ -25,7 +26,10 @@ export function NestPage() {
     const cols = await collectionsOf(saved.nest);
     const mine = (await Promise.all(cols.map(async (col) => (await tokens(col)).filter((t) => same(t.owner, saved.nest)).map((token) => ({ col, token }))))).flat();
     const live = (await Promise.all(cols.map(listingsIn))).flat();
-    return { mine, live };
+    // Lists this Nest is on, and has not used yet.
+    const open = (await collections()).filter((c) => c.totalMinted < c.maxSupply && isOpen(c.terms.passStart));
+    const places = (await Promise.all(open.map(async (c) => ((await ownPlace(c, saved.nest).catch(() => null)) ? c : null)))).filter((c) => !!c);
+    return { mine, live, places };
   }, [saved?.nest], 30_000);
   const [modal, setModal] = useState<"out" | "code" | null>(null);
 
@@ -74,6 +78,17 @@ export function NestPage() {
           <div className="grid-cards">{data.mine.map(({ col, token }, i) => <NftCard key={col.address + token.id} col={col} token={token} index={i} price={data.live.find((l) => same(l.collection, col.address) && l.tokenId === token.id)?.price ?? null} />)}</div>
         ) : <EmptyState compact title="Empty for now" action={<a className="btn primary" href="#/">Mint one</a>} />}
       </section>
+
+      {!!data?.places.length && (
+        <section className="section" aria-labelledby="places">
+          <SectionHead id="places" title="You are on their list" />
+          <ul className="x-places">
+            {data.places.map((c) => (
+              <li key={c.address}><a className="panel x-place" href={`#${colLink(c.address)}`}><CollectionAvatar col={c.address} /><b>{c.name}</b><span className="muted small">{c.terms.earlyPrice ? `${okb(c.terms.earlyPrice)} OKB` : "Free"} for you</span></a></li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="section" aria-labelledby="keys">
         <SectionHead id="keys" title="Keys" />

@@ -5,7 +5,7 @@ import { explain, reader } from "../lib/chain";
 import { explorerTx } from "../lib/config";
 import { isZero, type Collection } from "../lib/data";
 import { mintCall, NO_PASS, type Pass } from "../lib/nest";
-import { door, isOpen, passFromInvite, passFromWallet } from "../lib/passes";
+import { door, isOpen, ownPlace, passFromInvite, passFromWallet } from "../lib/passes";
 import { go, query } from "../router";
 import { useApp, type Done } from "../state";
 import { Button } from "./Button";
@@ -27,6 +27,7 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
   const [invite, setInvite] = useState(() => query("invite") ?? sessionStorage.getItem("qwaddle:invite") ?? "");
   const [mine, setMine] = useState(0);
   const [spent, setSpent] = useState(false);
+  const [place, setPlace] = useState<Pass | null>(null);
   const [won, setWon] = useState<Won | null>(null);
   const [checking, setChecking] = useState(false);
   // A wallet X Layer already counts as post-quantum needs no Nest.
@@ -35,7 +36,9 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
 
   useEffect(() => void sessionStorage.setItem("qwaddle:invite", invite), [invite]);
   useEffect(() => {
+    setPlace(null);
     if (!me) return setMine(0);
+    ownPlace(col, me).then(setPlace, () => {});
     if (own) reader.readContract({ address: col.address, abi: collectionAbi, functionName: "passUsed", args: [own] }).then(setSpent, () => {});
     reader.readContract({ address: col.address, abi: collectionAbi, functionName: "mintedBy", args: [me] }).then((x) => setMine(Number(x)), () => {});
   }, [me, col.address, col.totalMinted]);
@@ -76,8 +79,10 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
   const room = Math.min(t.perAccount - mine, left);
   const working = !!busy || checking;
   // Such a wallet can use its own badge, once, at the early price when that is lower.
-  const guest = !!own && !!wallet?.badge && !spent && isOpen(t.badgeStart) && (state !== "public" || t.earlyPrice < t.publicPrice);
-  const price = state === "public" && !guest ? t.publicPrice : t.earlyPrice;
+  // So can an account that is on the list under its own name.
+  const pays = state !== "public" || t.earlyPrice < t.publicPrice;
+  const ticket = !pays ? null : place ?? (own && wallet?.badge && !spent && isOpen(t.badgeStart) ? { ...NO_PASS, holder: own } : null);
+  const price = state === "public" && !ticket ? t.publicPrice : t.earlyPrice;
   const label = (p: bigint) => (p ? `Mint for ${okbExact(p * BigInt(n))} OKB` : "Mint for free");
   const shown = state === "soon" && t.publicStart ? t.publicPrice : price;
   const early = isOpen(t.passStart) || isOpen(t.badgeStart);
@@ -112,13 +117,13 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
         <p className="hm-mint-closed"><b>You have your share.</b> This account already minted {int(mine)}.</p>
       ) : (
         <div className="stack">
-          {(state === "public" || guest) && (
+          {(state === "public" || ticket) && (
             <div className="hm-mint-btns">
               {room > 1 && <Stepper value={n} onChange={setN} max={room} />}
-              <Button className="grow" variant="primary" size="lg" icon={me ? undefined : "shield"} loading={working} onClick={() => void mint(guest ? { ...NO_PASS, holder: own! } : NO_PASS, price)}>{label(price)}</Button>
+              <Button className="grow" variant="primary" size="lg" icon={me ? undefined : "shield"} loading={working} onClick={() => void mint(ticket ?? NO_PASS, price)}>{label(price)}</Button>
             </div>
           )}
-          {early && !guest && (state !== "public" || t.earlyPrice < t.publicPrice) && (
+          {early && !ticket && (state !== "public" || t.earlyPrice < t.publicPrice) && (
             <>
               <form className="x-invite" onSubmit={(e) => { e.preventDefault(); void viaPass((nest) => passFromInvite(col, nest, invite)); }}>
                 <Input aria-label="Invite code" placeholder="Invite code" value={invite} onChange={(e) => setInvite(e.target.value)} mono />
@@ -130,6 +135,7 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
               <p className="hint">Your wallet only signs a message that names your Nest. {state !== "public" && t.publicStart ? `Everyone else: ${when(col, true)}.` : ""}</p>
             </>
           )}
+          {place && ticket && <p className="hint">You are on this collection's list, so this place is yours{state === "public" ? " at the early price" : ""}.</p>}
           {!me && <p className="hint">New here? You make a key with your fingerprint on the way. No wallet needed{price ? "" : ", and we pay the gas"}. <button type="button" className="x-linkbtn" onClick={() => void mineIsUpgraded()}>My OKX wallet is already post-quantum</button></p>}
         </div>
       )}

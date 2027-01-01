@@ -242,11 +242,19 @@ await bob.at("/create");
 await bob.press("Mix pixel layers");
 await bob.press("Show me an example");
 await bob.page.getByRole("textbox", { name: "Name", exact: true }).fill("Small Fish");
+await bob.page.getByText("Everyone can mint").click(); // only the holders of another collection
+await bob.page.getByText("People on my list").click();
+await bob.page.getByLabel("Add the holders of a Qwaddle collection").selectOption({ label: "Bubble Skies" });
+await bob.page.getByText("1 address, one place each").waitFor({ timeout: PATIENCE });
 await bob.press("Launch on X Layer");
 await bob.page.waitForURL(/#\/c\/0x/, { timeout: 3 * PATIENCE });
+await bob.at("/nest");
+await bob.page.locator(".x-place", { hasText: "Small Fish" }).click({ timeout: PATIENCE });
+await bob.page.getByText("You are on this collection's list").waitFor({ timeout: PATIENCE });
+await bob.shot("own-place");
 await bob.press("Mint for free");
 await bob.page.getByText(/^#1 is yours$/).waitFor({ timeout: PATIENCE });
-step("launched pixel layers and minted from them");
+step("launched pixel layers for another collection's holders; one of them found the place and used it");
 
 // Losing the key: a new device, the recovery code, two days.
 const nest = JSON.parse(await ann.page.evaluate(() => Object.entries(localStorage).find(([, v]) => v.includes('"nest"'))[1])).nest;

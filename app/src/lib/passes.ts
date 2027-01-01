@@ -45,6 +45,13 @@ async function proofFor(col: Collection, holder: Address): Promise<Hex[] | null>
 }
 const used = (col: Address, holder: Address) => reader.readContract({ address: col, abi: collectionAbi, functionName: "passUsed", args: [holder] });
 
+/** The place an account has on a list under its own name, such as a Nest that held an earlier collection. It signs nothing. */
+export async function ownPlace(col: Collection, me: Address): Promise<Pass | null> {
+  if (!isOpen(col.terms.passStart)) return null;
+  const proof = await proofFor(col, me);
+  return proof && !(await used(col.address, me)) ? { holder: me, proof, signature: "0x" } : null;
+}
+
 export async function passFromInvite(col: Collection, nest: Address, code: string): Promise<Pass> {
   const key = keyFromInvite(code);
   if (!key) throw new Error("That is not an invite code");

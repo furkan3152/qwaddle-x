@@ -265,3 +265,7 @@
 @media (prefers-reduced-motion: reduce) { .x-answer.refused .x-stamp, .x-egg span { animation: none; } }
 .nm .x-by { color: var(--gold); }
 .x-mark.trusted { --fr: var(--ice-edge); color: var(--ice); background: #0a1530; }
+.x-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-3); list-style: none; padding: 0; margin: 0; }
+.x-place { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); color: inherit; text-decoration: none; }
+.x-place .muted { margin-left: auto; }
+.x-place:hover { --fr: var(--aurora-edge); }
