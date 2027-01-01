@@ -85,8 +85,8 @@ function Trending({ figures }: { figures?: Market }) {
               {table.map((r, i) => (
                 <tr key={r.col.address}>
                   <Td><div className="coll-cell"><span className="idx num">{i + 1}</span><a href={`#${colLink(r.col.address)}`}><CollectionAvatar col={r.col.address} /><b className="truncate">{r.col.name}</b>{r.col.isGenesis && <Badge tone="gold">By Qwaddle</Badge>}</a></div></Td>
-                  <Td num>{r.floor === null ? <span className="faint">—</span> : <b>{okb(r.floor)} OKB</b>}</Td>
-                  <Td num>{r.volume ? <b>{okb(r.volume)} OKB</b> : <span className="faint">—</span>}</Td>
+                  <Td num>{r.floor === null ? <span className="faint">—</span> : <b>{okb(r.floor)}<span className="hide-m"> OKB</span></b>}</Td>
+                  <Td num>{r.volume ? <b>{okb(r.volume)}<span className="hide-m"> OKB</span></b> : <span className="faint">—</span>}</Td>
                   <Td num hideM>{int(r.sales)}</Td><Td num hideM>{int(r.mints)}</Td><Td num hideM>{int(r.owners)}</Td>
                   <Td num hideT>{int(r.col.totalMinted)}</Td><Td num hideT>{int(r.listed)}</Td>
                   <Td num hideT>{r.week.some(Boolean) ? <Sparkline values={r.week} label={`Mints and sales on each of the last seven days: ${r.week.join(", ")}`} /> : <span className="faint">Quiet</span>}</Td>
