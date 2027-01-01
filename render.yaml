@@ -1,4 +1,5 @@
 # The site and the small server that pays gas. VITE_* values are public.
+# Passkeys belong to the site's address, so its name must not change once people use it.
 services:
   - type: web
     name: qwaddle-x
@@ -6,8 +7,8 @@ services:
     buildCommand: npm ci && npm run build -w app
     staticPublishPath: app/dist
     envVars:
-      - { key: VITE_CHAIN_ID, value: "196" }
-      - { key: VITE_SERVER_URL, sync: false }
+      - { key: VITE_CHAIN_ID, value: "1952" }
+      - { key: VITE_SERVER_URL, value: "https://qwaddle-x-gas.onrender.com" }
     headers:
       - { path: /*, name: X-Frame-Options, value: DENY }
       - { path: /*, name: X-Content-Type-Options, value: nosniff }
@@ -15,11 +16,13 @@ services:
   - type: web
     name: qwaddle-x-gas
     runtime: node
+    plan: free
+    region: singapore
     buildCommand: npm ci
     startCommand: npm start -w server
     healthCheckPath: /health
     envVars:
-      - { key: CHAIN_ID, value: "196" }
-      - { key: GAS_KEY, sync: false }
-      - { key: ALLOW_ORIGIN, sync: false }
-      - { key: PROXIES, sync: false } # measure it on the running service before opening
+      - { key: CHAIN_ID, value: "1952" }
+      - { key: GAS_SEED, generateValue: true }
+      - { key: ALLOW_ORIGIN, value: "https://qwaddle-x.onrender.com" }
+      - { key: PROXIES, value: "0" } # measure it on the running service before mainnet

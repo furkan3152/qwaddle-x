@@ -63,7 +63,10 @@ if (!existsSync(keyFile)) {
 const secrets = JSON.parse(readFileSync(keyFile, "utf8")) as Record<"deployer" | "studio" | "studioRecovery" | "heist" | "heistRecovery" | "heistWallet", Hex>;
 const account = privateKeyToAccount(secrets.deployer);
 const wallet = createWalletClient({ account, chain, transport: http() });
-const house = { main: mainKeyFrom(toBytes(secrets.studio)), recovery: recoveryKeyFrom(toBytes(secrets.studioRecovery)).id };
+const treasuryKeys = process.env.TREASURY_KEYS?.split(",").map((x) => x.trim() as Hex);
+if (treasuryKeys && !(treasuryKeys.length === 2 && treasuryKeys.every((x) => /^0x[0-9a-f]{64}$/i.test(x)))) throw new Error("TREASURY_KEYS must be two 32-byte ids");
+// The treasury's recovery code also recovers the studio Nest, so losing this machine loses nothing.
+const house = { main: mainKeyFrom(toBytes(secrets.studio)), recovery: treasuryKeys?.[1] ?? recoveryKeyFrom(toBytes(secrets.studioRecovery)).id };
 const target = { main: mainKeyFrom(toBytes(secrets.heist)), recovery: recoveryKeyFrom(toBytes(secrets.heistRecovery)).id };
 
 // ----------------------------------------------------------------- state
@@ -128,8 +131,6 @@ if (!confirmed) {
 }
 if (balance < gasPrice * 60_000_000n) throw new Error("Not enough OKB on the deployer");
 
-const treasuryKeys = process.env.TREASURY_KEYS?.split(",").map((x) => x.trim() as Hex);
-if (treasuryKeys && !(treasuryKeys.length === 2 && treasuryKeys.every((x) => /^0x[0-9a-f]{64}$/i.test(x)))) throw new Error("TREASURY_KEYS must be two 32-byte ids");
 if (name === "mainnet" && !treasuryKeys && !state.treasury) throw new Error("Say who receives the fees: TREASURY_KEYS");
 
 // ------------------------------------------------------------- contracts

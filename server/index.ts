@@ -4,7 +4,9 @@
  * Nest with some OKB never needs an ordinary wallet.
  *
  *   CHAIN_ID       196, 1952 or 31337
- *   GAS_KEY        ordinary private key with a little OKB; never used for anything else
+ *   GAS_KEY        ordinary private key with a little OKB; never used for anything else. Or:
+ *   GAS_SEED       any long random text; the key is made from it, so a host can invent it by itself
+ *                  and nobody ever sees it. The address to fill is in /health.
  *   DAILY_OKB      most it may give away in 24 hours (default 0.02), batches that promised to repay
  *                  and failed included; a restart starts the count over,
  *                  so the balance on the key is the real ceiling: keep it small
@@ -15,7 +17,7 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { collectionAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
-import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http, isAddress, isHex, keccak256, parseEther, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http, isAddress, isHex, keccak256, parseEther, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { judge, Limit, MAX_PAID, visitor } from "./rules.ts";
 
@@ -29,7 +31,8 @@ const d = JSON.parse(readFileSync(new URL(`../app/public/deployments/${CHAIN_ID}
 
 const chain = defineChain({ id: CHAIN_ID, name: "X Layer", nativeCurrency: { name: "OKB", symbol: "OKB", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
 const pub = createPublicClient({ chain, transport: http(RPC, { retryCount: 3 }), pollingInterval: 1000 });
-const account = privateKeyToAccount(process.env.GAS_KEY as Hex);
+if (!process.env.GAS_KEY && (process.env.GAS_SEED?.length ?? 0) < 32) throw new Error("Set GAS_KEY, or GAS_SEED with at least 32 random characters");
+const account = privateKeyToAccount((process.env.GAS_KEY as Hex | undefined) ?? keccak256(toHex(process.env.GAS_SEED!)));
 const wallet = createWalletClient({ account, chain, transport: http(RPC) });
 
 const places = {
