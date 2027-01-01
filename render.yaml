@@ -13,4 +13,4 @@ services:
       - { key: CHAIN_ID, value: "1952" }
       - { key: GAS_SEED, generateValue: true }
       - { key: ALLOW_ORIGIN, value: "https://qwaddle.app" }
-      - { key: PROXIES, value: "1" } # compare with what /health shows before mainnet
+      - { key: PROXIES, value: "3" } # measured with /health: visitor, Cloudflare, Render
