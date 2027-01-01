@@ -20,7 +20,7 @@ export interface Verdict {
   /** Whose budget this comes from. */
   who: string;
   /** "paid": the batch itself pays us back `repays`, so it may do anything the Nest's owner signed. */
-  kind: "mint" | "action" | "heist" | "paid";
+  kind: "mint" | "action" | "heist" | "twin" | "paid";
   repays: bigint;
 }
 
@@ -42,7 +42,7 @@ export async function judge(to: Address, data: Hex, p: Places): Promise<Verdict>
   }
   if (same(to, p.twin)) {
     if (size > MAX_FREE || fnOf(twinAbi as Abi, data).functionName !== "take") throw new Error(NO);
-    return { who: "heist", kind: "heist", repays: 0n };
+    return { who: "twin", kind: "twin", repays: 0n };
   }
   let nest: string;
   let calls: { to: Address; value: bigint; data: Hex }[];

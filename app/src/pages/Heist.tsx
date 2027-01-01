@@ -1,6 +1,6 @@
 import { executeDigest, mainKeyFrom, signMain } from "@qwaddle/nest";
 import { heistAbi, nestAbi, twinAbi } from "@qwaddle/nest/abi";
-import { BaseError, encodeAbiParameters, encodeFunctionData, keccak256, parseAbiParameters, type Address, type Hex } from "viem";
+import { BaseError, encodeAbiParameters, encodeFunctionData, keccak256, parseAbiParameters, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button";
@@ -32,7 +32,7 @@ interface Answer {
   tx: Transaction;
   hash?: Hex;
   /** The leaked key on the twin in the ordinary wallet: it works, every time. */
-  twin?: { hash?: Hex };
+  twin?: { hash?: Hex; refused?: string };
 }
 
 export function HeistPage() {
@@ -61,11 +61,13 @@ export function HeistPage() {
       const leaked = privateKeyToAccount(deployment.heistWalletKey!);
       let twin: Answer["twin"];
       if (method === 0 && deployment.twin) {
-        const say = encodeAbiParameters(parseAbiParameters("string, uint256, address, address"), ["Take the twin", BigInt(CHAIN_ID), deployment.twin, loot]);
-        const args = [loot, await leaked.signMessage({ message: { raw: keccak256(say) } })] as const;
+        // Somewhere new each time, so that every theft is a transaction of its own.
+        const away = toHex(crypto.getRandomValues(new Uint8Array(20)));
+        const say = encodeAbiParameters(parseAbiParameters("string, uint256, address, address"), ["Take the twin", BigInt(CHAIN_ID), deployment.twin, away]);
+        const args = [away, await leaked.signMessage({ message: { raw: keccak256(say) } })] as const;
         await reader.simulateContract({ address: deployment.twin, abi: twinAbi, functionName: "take", args });
         const sent = await sponsor({ to: deployment.twin, value: 0n, data: encodeFunctionData({ abi: twinAbi, functionName: "take", args }) });
-        twin = { hash: "hash" in sent ? sent.hash : undefined };
+        twin = "hash" in sent ? { hash: sent.hash } : { refused: sent.refused };
       }
       const calls = [sendCall(h.collection, h.nest, loot, h.tokenId)];
       const digest = executeDigest(CHAIN_ID, h.nest, calls, info.nonce, deadline);
@@ -148,10 +150,10 @@ export function HeistPage() {
             <>
             {answer.twin && (
               <div className="panel x-answer took">
-                <div className="x-stamp">Stolen</div>
+                <div className="x-stamp">{answer.twin.hash ? "Stolen" : "Key accepted"}</div>
                 <div className="stack tight">
                   <b>The penguin in the ordinary wallet: the key was enough.</b>
-                  <span className="muted">This is how NFTs are lost today. One key, and it is gone.</span>
+                  <span className="muted">{answer.twin.hash ? "This is how NFTs are lost today. One key, and it is gone." : `X Layer would let it go. Nothing was sent this time. ${answer.twin.refused ?? ""}`}</span>
                   {answer.twin.hash && explorerTx(answer.twin.hash) && <a href={explorerTx(answer.twin.hash)!} target="_blank" rel="noreferrer noopener">See the theft on X Layer <Icon name="ext" size="sm" /></a>}
                 </div>
               </div>

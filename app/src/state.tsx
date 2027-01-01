@@ -142,7 +142,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(id);
   }, [publicKey, version]);
 
+  // Another tab may open, change or forget the Nest while this one is showing.
+  useEffect(() => {
+    const changed = () => {
+      const now = loadSaved(CHAIN_ID);
+      if (now?.nest === session.current.saved?.nest && now?.main === session.current.saved?.main) return;
+      void lock();
+      hold(now, null);
+    };
+    addEventListener("storage", changed);
+    return () => removeEventListener("storage", changed);
+  }, [hold]);
+
   const adopt = useCallback((s: SavedNest, pk: Hex) => {
+    // A password Nest's only key is what this browser stored, so nothing may be written over it.
+    const there = loadSaved(CHAIN_ID);
+    if (there?.box && !same(there.nest, s.nest)) {
+      hold(there, null);
+      throw new Error("This browser already has a Nest, opened in another tab. We kept that one.");
+    }
     save(CHAIN_ID, s);
     hold(s, pk);
     opened({ saved: s, pk });

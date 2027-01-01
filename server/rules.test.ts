@@ -20,7 +20,7 @@ test("pays for listing and for heist attempts", async () => {
   const list = [{ to: col!, value: 0n, data: enc(collectionAbi, "approve", [market, 1n]) }, { to: market!, value: 0n, data: enc(marketAbi, "list", [col, 1n, 5n]) }];
   assert.equal((await judge(nest!, run(list), p)).kind, "action");
   assert.equal((await judge(heist!, enc(heistAbi, "attempt", [0, [], 0n, "0x", "0x"]), p)).kind, "heist");
-  assert.equal((await judge(other!, enc(twinAbi, "take", [other, "0x"]), { ...p, twin: other! })).kind, "heist");
+  assert.equal((await judge(other!, enc(twinAbi, "take", [other, "0x"]), { ...p, twin: other! })).kind, "twin");
   await assert.rejects(judge(other!, enc(twinAbi, "transferFrom", [other, other, 1n]), { ...p, twin: other! }));
 });
 test("refuses everything else", async () => {

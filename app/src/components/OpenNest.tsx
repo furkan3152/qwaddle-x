@@ -44,7 +44,7 @@ export function RecoveryCode({ code, nest }: { code: string; nest: string }) {
 }
 
 export function OpenNestDialog() {
-  const { dialog, setDialog, saved, unlock, adopt, unlocked } = useApp();
+  const { dialog, setDialog, saved, unlock, adopt, unlocked, tell } = useApp();
   const open = dialog === "open-nest";
   const [step, setStep] = useState<Step>("start");
   const [code, setCode] = useState("");
@@ -118,6 +118,7 @@ export function OpenNestDialog() {
     const got = await usePasskey();
     if (!got.recoveryId) throw new Error("That passkey was not made by Qwaddle");
     finish(await settle(got.secret, got.recoveryId, { how: "passkey", credential: got.credential }, got.nest));
+    tell("ok", "Your Nest is open", "Do you still have its recovery code? If not, make a new one in My Nest.");
   });
 
   const reopen = (e?: FormEvent) => {
@@ -175,8 +176,9 @@ export function OpenNestDialog() {
         <div className="stack loose">
           <p>If you lose this device, these two lines bring your Nest back after two days. We cannot show the code again.</p>
           <RecoveryCode code={code} nest={made.nest.nest} />
+          {problem}
           <Checkbox checked={kept} onChange={setKept}>I saved both somewhere safe, not only on this device</Checkbox>
-          <Button variant="primary" block disabled={!kept} icon="arrow" onClick={() => finish(made)}>Continue</Button>
+          <Button variant="primary" block disabled={!kept} icon="arrow" onClick={() => void attempt(async () => finish(made))}>Continue</Button>
         </div>
       )}
     </Modal>

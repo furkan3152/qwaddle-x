@@ -15,7 +15,8 @@ if (!net) throw new Error("Say which network: testnet or mainnet");
 const json = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const at = json(`../../app/public/deployments/${net.id}.json`) as Record<string, Address> & { block: number };
 const low = (a: string) => a.toLowerCase();
-const ours = new Set<string>([at.studio, at.treasury, at.heistNest, ...json("../our-accounts.json")[net.id]].filter(Boolean).map(low));
+const record = json("../our-accounts.json")[net.id] as { accounts: string[]; relayedTries: number };
+const ours = new Set<string>([at.studio, at.treasury, at.heistNest, at.hatchery, ...record.accounts].filter(Boolean).map(low));
 const other = (a: string) => !ours.has(low(a));
 
 const pub = createPublicClient({ transport: http(net.rpc, { retryCount: 6, retryDelay: 500 }) });
@@ -65,9 +66,9 @@ const rows: [string, string | number][] = [
   ["Collections launched", created.filter((l) => other(l.args.creator)).length],
   ["Sales", sales.length],
   ["Paid in sales, OKB", formatEther(sales.reduce((n, l) => n + (l.args.price as bigint), 0n))],
-  ["Attempts to steal the penguin", tries.length],
+  ["Attempts to steal the penguin", tries.length - record.relayedTries],
   ["Wallets that tried", new Set(tries.map((l) => low(l.args.thief))).size],
 ];
 console.log(`Qwaddle on ${process.argv[2]}, blocks ${at.block} to ${last}, ${new Date().toISOString().slice(0, 16)} UTC`);
-console.log(`Left out: ${ours.size} of our own accounts\n`);
+console.log(`Left out: ${ours.size} of our own accounts, ${record.relayedTries} of our own tries that our gas server carried\n`);
 for (const [what, n] of rows) console.log(`${what.padEnd(36)}${n}`);

@@ -1,8 +1,15 @@
 {
-  "1952": [
-    "0xeFf662E0ad4BB0b954bb30cB9266dE596aae9849",
-    "0x08b63CED2f86A942c9C3Ac9a22f5abdcEeFf59c3",
-    "0xffDa9143d9D6AE2D413E9525E97f30b7A0A5db81"
-  ],
-  "196": []
+  "1952": {
+    "accounts": [
+      "0xeFf662E0ad4BB0b954bb30cB9266dE596aae9849",
+      "0x08b63CED2f86A942c9C3Ac9a22f5abdcEeFf59c3",
+      "0x50F417906fF2a7c646aA6CeEDE3d5523b9A1B18f",
+      "0xffDa9143d9D6AE2D413E9525E97f30b7A0A5db81"
+    ],
+    "relayedTries": 0
+  },
+  "196": {
+    "accounts": [],
+    "relayedTries": 0
+  }
 }

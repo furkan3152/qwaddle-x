@@ -13,13 +13,13 @@ export function StatsPage() {
     ["NFTs minted", s?.mints, ""],
     ["Collections launched", s?.collections, ""],
     ["Sales", s?.sales, ""],
-    ["Tries at the penguin", s?.attempts, s ? `${int(s.thieves)} came with a wallet of their own` : ""],
+    ["Tries at the penguin", s?.attempts, s && s.thieves !== null ? `${int(s.thieves)} came with a wallet of their own${s.ourTries ? `. ${int(s.ourTries)} of ours are not counted` : ""}` : ""],
   ];
   return (
     <div className="page x-statpage">
       <Kicker tone="aurora">Read from X Layer, now</Kicker>
       <h1 className="t-brand-xl x-title">What other people did here</h1>
-      <p className="muted x-keynote">Our own {s ? int(s.ours) : ""} accounts are left out. A Nest is not a person: one person can open several. Your browser counted this itself, with no server of ours in between.</p>
+      <p className="muted x-keynote">Our own {s ? int(s.ours) : ""} accounts are left out. A Nest is not a person: one person can open several. Your browser counted this itself, with no server of ours in between.{s?.capped ? " There is more on chain than this page reads, so these are the latest." : ""}</p>
       {error && <LoadError error={error} retry={retry} />}
       <div className="x-statgrid">
         {rows.map(([label, n, note]) => <div key={label} className="panel">{n === undefined ? <Skeleton h={56} /> : <Stat label={label} value={int(n)} />}{note && <p className="small muted">{note}</p>}</div>)}

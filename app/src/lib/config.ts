@@ -39,6 +39,7 @@ export interface Deployment {
   genesis?: Address;
   /** One free for a Genesis penguin that stayed Unbroken for a day. */
   chicks?: Address;
+  hatchery?: Address;
   /** Our own Nests, left out of the numbers about other people. */
   studio?: Address;
   treasury?: Address;

@@ -169,13 +169,17 @@ function Recover() {
   const [password, setPassword] = useState("");
   const [askPassword, setAskPassword] = useState(false);
   useEffect(() => void passkeysLikely().then((yes) => setAskPassword(!yes)), []);
+  const draft = `qwaddle:recovering:${CHAIN_ID}:${nest.toLowerCase()}`;
+  const readDraft = () => JSON.parse(localStorage.getItem(draft) ?? "null") as SavedNest | null;
   const { data: waiting } = useLoad(async () => {
     if (!isAddress(nest)) return null;
     const n = { address: nest as Address, abi: nestAbi } as const;
-    const [pending, ready] = await Promise.all([reader.readContract({ ...n, functionName: "pendingMainKey" }), reader.readContract({ ...n, functionName: "recoveryReadyAt" })]);
-    return /^0x0+$/.test(pending) ? null : { pending, ready: Number(ready) };
+    const [pending, ready, main] = await Promise.all([reader.readContract({ ...n, functionName: "pendingMainKey" }), reader.readContract({ ...n, functionName: "recoveryReadyAt" }), reader.readContract({ ...n, functionName: "mainKey" })]);
+    const mine = readDraft();
+    // Anyone may send the last step, and a page can close too early. The new key is then in place already.
+    if (mine && mine.main === main) return { done: true, mine: true, ready: 0 };
+    return /^0x0+$/.test(pending) ? null : { done: false, mine: mine?.main === pending, ready: Number(ready) };
   }, [nest], 15_000);
-  const draft = `qwaddle:recovering:${CHAIN_ID}:${nest.toLowerCase()}`;
 
   const start = async () => {
     setBusy(true);
@@ -185,6 +189,8 @@ function Recover() {
       const id = await recoveryIdOf(secret.slice());
       const n = { address: at, abi: nestAbi } as const;
       if ((await reader.readContract({ ...n, functionName: "recoveryKey" })) !== id) throw new Error("This code does not belong to that Nest");
+      const mine = readDraft();
+      if (mine && (await reader.readContract({ ...n, functionName: "pendingMainKey" })) === mine.main) throw new Error("This recovery is already on its way. Come back when the two days are over.");
       let main: Uint8Array;
       let how: Partial<SavedNest>;
       if (askPassword) {
@@ -209,14 +215,18 @@ function Recover() {
     }
   };
   const finish = async () => {
-    const s = JSON.parse(localStorage.getItem(draft) ?? "null") as SavedNest | null;
-    if (!s) return tell("err", "The new key is not on this device", "Open this page on the device where you started the recovery.");
-    const r = await pay("Finish the recovery", { to: nest as Address, value: 0n, data: encodeFunctionData({ abi: nestAbi, functionName: "finishRecovery" }) }, "Your Nest has its new key.");
+    const s = readDraft();
+    if (!s || !waiting?.mine) return tell("err", "The new key is not on this device", "Open this page on the device where you started the recovery.");
+    const r = waiting.done || await pay("Finish the recovery", { to: nest as Address, value: 0n, data: encodeFunctionData({ abi: nestAbi, functionName: "finishRecovery" }) }, "Your Nest has its new key.");
     if (!r) return;
-    save(CHAIN_ID, s);
-    localStorage.removeItem(draft);
-    if (s.how === "passkey") adopt(s, (await unlockWith((await usePasskey(s.credential)).secret)).publicKey);
-    else location.reload();
+    try {
+      if (s.how === "passkey") adopt(s, (await unlockWith((await usePasskey(s.credential)).secret)).publicKey);
+      else save(CHAIN_ID, s);
+    } catch (e) {
+      return tell("err", "Your Nest has its new key, but it is not open yet", `${explain(e)} Press the button again.`);
+    }
+    localStorage.removeItem(draft); // only now that the key is kept elsewhere
+    if (s.how === "password") location.reload();
     refresh();
   };
   return (
@@ -227,7 +237,8 @@ function Recover() {
         {waiting ? (
           Date.now() / 1000 < waiting.ready
             ? <Callout icon="clock">Waiting until {new Date(waiting.ready * 1000).toLocaleString("en-GB")}. The old key can still stop it until then.</Callout>
-            : <Button variant="primary" onClick={() => void finish()}>Finish the recovery</Button>
+            : waiting.mine ? <Button variant="primary" onClick={() => void finish()}>{waiting.done ? "Open it with the new key" : "Finish the recovery"}</Button>
+              : <Callout icon="key">Another key is waiting to take over. Open this page on the device where the recovery was started.</Callout>
         ) : (
           <>
             <Field label="Recovery code">{(id) => <Input id={id} mono placeholder="XXXX-XXXX-…" value={code} onChange={(e) => setCode(e.target.value)} />}</Field>

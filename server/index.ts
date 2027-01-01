@@ -11,14 +11,18 @@
  *                  and failed included; a restart starts the count over,
  *                  so the balance on the key is the real ceiling: keep it small
  *   ALLOW_ORIGIN   the site's origin
+ *   HATCH_AFTER    blocks a Genesis penguin has to stay before its chick hatches (default 86400, a day)
  *   PROXIES        how many proxies of ours stand in front (default 0); only the address the
- *                  outermost of them saw is trusted, never what a visitor wrote in the header
+ *                  outermost of them saw is trusted, never what a visitor wrote in the header.
+ *                  /health shows what the proxies wrote about you, to work the number out
  */
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { collectionAbi, nestFactoryAbi, qwaddleAbi } from "@qwaddle/nest/abi";
-import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http, isAddress, isHex, keccak256, parseEther, toHex, type Address, type Hex } from "viem";
+import { concat, createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http, isAddress, isHex, keccak256, parseEther, toBytes, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { mainKeyFrom } from "@qwaddle/nest";
+import { hatch } from "./hatch.ts";
 import { judge, Limit, MAX_PAID, visitor } from "./rules.ts";
 
 const CHAIN_ID = Number(process.env.CHAIN_ID ?? 196);
@@ -34,6 +38,8 @@ const pub = createPublicClient({ chain, transport: http(RPC, { retryCount: 3 }),
 if (!process.env.GAS_KEY && (process.env.GAS_SEED?.length ?? 0) < 32) throw new Error("Set GAS_KEY, or GAS_SEED with at least 32 random characters");
 const account = privateKeyToAccount((process.env.GAS_KEY as Hex | undefined) ?? keccak256(toHex(process.env.GAS_SEED!)));
 const wallet = createWalletClient({ account, chain, transport: http(RPC) });
+/** Owns the Chicks collection through a Nest and nothing else; see hatch.ts. */
+const hatcher = mainKeyFrom(toBytes(keccak256(toHex(`hatcher ${process.env.GAS_KEY ?? process.env.GAS_SEED}`))));
 
 const places = {
   nests: d.nests!, market: d.market!, heist: d.heist, twin: d.twin, payer: account.address,
@@ -42,14 +48,15 @@ const places = {
 };
 const HOUR = 3_600_000;
 const PROXIES = Number(process.env.PROXIES ?? 0);
+if (CHAIN_ID === 196 && !(PROXIES >= 1)) throw new Error("Set PROXIES: behind a host's proxy, all visitors would share one allowance");
 const perNest = new Limit(30, 24 * HOUR);
-const perPlace = { mint: new Limit(12, 24 * HOUR), action: new Limit(40, 24 * HOUR), heist: new Limit(20, HOUR), paid: new Limit(1500, 24 * HOUR) };
+const perPlace = { mint: new Limit(12, 24 * HOUR), action: new Limit(40, 24 * HOUR), heist: new Limit(15, HOUR), twin: new Limit(15, HOUR), paid: new Limit(1500, 24 * HOUR) };
 const knocks = new Limit(90, 60_000); // before anything that costs us a question to the chain
 /**
  * Shares of the day's money, so that a crowd at one door cannot shut the others. "paid" is money at
  * risk: a batch that repays us can still fail in its block, which undoes the repayment, not the gas.
  */
-const SHARE = { mint: 35n, action: 20n, heist: 10n, reveal: 20n, paid: 15n };
+const SHARE = { mint: 33n, action: 20n, heist: 10n, twin: 5n, reveal: 18n, hatch: 4n, paid: 10n };
 type Kind = keyof typeof SHARE;
 const spending: { at: number; wei: bigint; kind: Kind }[] = [];
 const spentToday = (kind?: Kind) => {
@@ -57,7 +64,7 @@ const spentToday = (kind?: Kind) => {
   return spending.reduce((s, x) => (!kind || x.kind === kind ? s + x.wei : s), 0n);
 };
 const recent = new Limit(1, 10 * 60_000); // the same signed batch is paid for once
-/** Whoever has a repaying batch on its way waits for it; whoever had one fail is out for the day. */
+/** A Nest with a batch on its way waits for it, since both would carry the same nonce. Whoever had a repaying one fail is out for the day. */
 const underway = new Map<string, Promise<void>>();
 const failed = new Limit(1, 24 * HOUR);
 
@@ -96,7 +103,7 @@ const send = ({ estimate, price }: Awaited<ReturnType<typeof weigh>>, to: Addres
   const roomy = (estimate * 12n) / 10n + (kind === "mint" || kind === "paid" ? 200_000n : 0n) + (kind === "reveal" ? 400_000n : 0n);
   const gas = roomy > 16_700_000n ? 16_700_000n : roomy; // the most one transaction may use on newer Ethereum rules
   const cost = gas * price;
-  if (kind !== "paid" && gas > MAX_GAS) throw new Error("Too large for a free ride.");
+  if (kind !== "paid" && gas > (kind === "hatch" ? 5_000_000n : MAX_GAS)) throw new Error("Too large for a free ride.");
   if (spentToday() + cost > DAILY || spentToday(kind) + cost > (DAILY * SHARE[kind]) / 100n) throw new Error("Today's free gas is used up.");
   fair();
   const entry = { at: Date.now(), wei: cost, kind };
@@ -119,7 +126,7 @@ async function settle(hash: Hex, entry: (typeof spending)[number], repays: bigin
     const loss = r.gasUsed * r.effectiveGasPrice + BigInt((r as { l1Fee?: bigint | string | null }).l1Fee ?? 0) - (r.status === "success" ? repays : 0n);
     entry.wei = loss > 0n ? loss : 0n;
     // A mint may honestly need a little more than estimated, so only a real gap closes the door.
-    if (loss * 5n > repays) for (const x of who) failed.take(x);
+    if (repays && loss * 5n > repays) for (const x of who) failed.take(x);
   } catch {
     // No answer: it keeps counting in full.
   }
@@ -130,6 +137,7 @@ const plain = (e: unknown) => {
   return /free ride|free gas|pay for|its own gas|gas price|one transaction|Slow down/.test(m) ? m.split("\n")[0]! : "The chain would refuse this right now.";
 };
 
+let balance: { at: number; okb: Promise<string> } = { at: 0, okb: Promise.resolve("") };
 createServer(async (req, res) => {
   const say = (code: number, body: unknown) => {
     res.writeHead(code, { "content-type": "application/json", "access-control-allow-origin": ORIGIN, "access-control-allow-headers": "content-type", "cache-control": "no-store", vary: "origin" });
@@ -138,7 +146,8 @@ createServer(async (req, res) => {
   try {
     if (req.method === "OPTIONS") return say(204, {});
     if (req.method === "GET" && req.url === "/health") {
-      return say(200, { chain: CHAIN_ID, payer: account.address, okb: formatEther(await pub.getBalance({ address: account.address })), spentToday: formatEther(spentToday()), proxies: PROXIES });
+      if (Date.now() - balance.at > 10_000) balance = { at: Date.now(), okb: pub.getBalance({ address: account.address }).then(formatEther, () => "unknown") };
+      return say(200, { chain: CHAIN_ID, payer: account.address, hatcher: hatcher.id, okb: await balance.okb, spentToday: formatEther(spentToday()), proxies: PROXIES, forwarded: req.headers["x-forwarded-for"] ?? null });
     }
     if (req.method !== "POST" || req.url !== "/send") return say(404, { error: "Not here" });
     const slow = "Slow down a little and try again.";
@@ -152,8 +161,8 @@ createServer(async (req, res) => {
     if (!perPlace[v.kind].take(from)) return say(429, { error: slow });
     // Priced first: a batch the chain would refuse never holds up the Nest it names.
     const weighed = await weigh(to, data);
-    const who = v.kind === "paid" ? [from, v.who] : [];
-    if (who.some((x) => failed.full(x))) return say(429, { error: "Your last batch failed, so this wallet-free way is closed until tomorrow. Any wallet can still pay for it." });
+    const who = v.kind === "paid" ? [from, v.who] : v.kind === "mint" || v.kind === "action" ? [v.who] : [];
+    if (v.kind === "paid" && who.some((x) => failed.full(x))) return say(429, { error: "Your last batch failed, so this wallet-free way is closed until tomorrow. Any wallet can still pay for it." });
     // A launch sends one batch after another, so give the last one a moment to settle.
     await Promise.race([Promise.all(who.map((x) => underway.get(x))), new Promise((ok) => setTimeout(ok, 15_000))]);
     if (who.some((x) => underway.has(x))) return say(429, { error: "Your last one is still on its way. Slow down a little and try again." });
@@ -163,7 +172,7 @@ createServer(async (req, res) => {
     try {
       const { hash, entry } = await send(weighed, to, data, v.kind, v.repays, () => {
         if (["mint", "action"].includes(v.kind) && !perNest.take(v.who)) throw new Error(slow);
-        if (!recent.take(keccak256(data))) throw new Error(slow);
+        if (!recent.take(keccak256(concat([to, data])))) throw new Error(slow);
       });
       if (who.length) void settle(hash, entry, v.repays, who).finally(release);
       return say(200, { hash });
@@ -177,7 +186,6 @@ createServer(async (req, res) => {
   }
 }).listen(Number(process.env.PORT ?? 8787), () => {
   console.log(`Gas server on chain ${CHAIN_ID}, paying from ${account.address}`);
-  if (CHAIN_ID === 196 && !PROXIES) console.warn("PROXIES is 0: behind a host's proxy, all visitors would share one allowance");
 });
 
 /** Reveals waiting art, so nobody has to think about it. */
@@ -209,3 +217,15 @@ async function reveal() {
 }
 const tick = () => reveal().catch((e) => console.error("reveal:", e instanceof Error ? e.message.split("\n")[0] : e)).finally(() => setTimeout(tick, 3000));
 void tick();
+
+/** A few times a day, chicks for the holders who got there since the last time. */
+async function hatching() {
+  if (!d.chicks || !d.hatchery) return;
+  const ours = [d.studio, d.treasury, d.heistNest, d.hatchery].filter((a): a is Address => !!a);
+  const h = await hatch(pub, hatcher, { chain: CHAIN_ID, genesis: d.genesis!, chicks: d.chicks, nest: d.hatchery, ours, after: BigInt(process.env.HATCH_AFTER ?? 86_400) });
+  if (!h) return;
+  await send(await weigh(h.to, h.data), h.to, h.data, "hatch");
+  console.log(`chicks for ${h.fresh} more`);
+}
+const brood = () => hatching().catch((e) => console.error("chicks:", e instanceof Error ? e.message.split("\n")[0] : e)).finally(() => setTimeout(brood, CHAIN_ID === 31337 ? 5_000 : 2 * HOUR));
+void brood();
