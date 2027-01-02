@@ -67,7 +67,7 @@ const rows: [string, string | number][] = [
   ["Sales", sales.length],
   ["Paid in sales, OKB", formatEther(sales.reduce((n, l) => n + (l.args.price as bigint), 0n))],
   ["Attempts to steal the penguin", tries.length - record.relayedTries],
-  ["Addresses that sent them, gas server included", new Set(tries.map((l) => low(l.args.thief))).size],
+  ["Addresses that sent them, gas server included", tries.length > record.relayedTries ? new Set(tries.map((l) => low(l.args.thief))).size : 0],
 ];
 console.log(`Qwaddle on ${process.argv[2]}, blocks ${at.block} to ${last}, ${new Date().toISOString().slice(0, 16)} UTC`);
 console.log(`Left out: ${ours.size} of our own accounts, ${record.relayedTries} of our own tries that our gas server carried\n`);

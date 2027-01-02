@@ -4,6 +4,8 @@
 
 **钱包私钥被盗，NFT 也转不走。** Qwaddle 是 X Layer 上的 NFT 发行与交易平台：每个系列从铸造、交易到收益，都由抗量子签名授权，并由 X Layer 自己验证。
 
+**已上线 X Layer 主网：[qwaddle.app](https://qwaddle.app)**
+
 [评委页面](JUDGES.md) · [链上地址与交易](README.md#on-chain) · [已知限制](README.md#known-limits)
 
 ![Qwaddle](docs/home.png)
@@ -18,7 +20,7 @@
 2. **铸造。** 只有 X Layer 验证签名之后，NFT 才会进入 Nest。
 3. **交易。** 挂单期间 NFT 一直留在卖家的 Nest 里。买家可以用任何钱包付款，NFT 直接进入买家自己的 Nest。
 4. **发行。** 拖入成品图片、组合像素图层，或填写 IPFS 文件夹；选择谁优先：粘贴的名单、另一个系列的持有者，或 PQSBT 持有者。图片完整存储在 X Layer 上。
-5. **再次回来。** Genesis 企鹅在 Nest 里保留一天且仍为 Unbroken，持有者即可免费领取一只小企鹅；PQSBT 持有者可以直接领取。
+5. **再次回来。** Genesis 共 1,111 只免费企鹅，每个账户一只。企鹅在 Nest 里保留一天且仍为 Unbroken，持有者即可免费领取一只小企鹅；PQSBT 持有者可以直接领取。
 6. **丢了密钥也不会丢 Nest。** 恢复码在两天等待后为 Nest 换上新密钥，期间旧设备会报警并可取消。
 
 两个特别之处：

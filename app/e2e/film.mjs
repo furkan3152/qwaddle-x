@@ -4,10 +4,11 @@
  *
  *   RPC=<rpc> WALLETS=<file> APP=<site> NET="X Layer testnet" node e2e/film.mjs <folder>
  *
- * WALLETS as in flow.mjs. Needs ffmpeg. Writes film.mp4, and subtitles in English and Chinese.
+ * WALLETS as in flow.mjs. KEEP=<file> keeps the recovery codes of the Nests it opens, for a network
+ * where they are worth something. Needs ffmpeg. Writes film.mp4, and subtitles in English and Chinese.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -116,7 +117,9 @@ async function visitor(hasWallet) {
 }
 async function newNest(v) {
   await v.click("Make my Nest");
-  await v.page.locator(".x-code").waitFor();
+  await v.page.locator(".x-code span").first().waitFor();
+  const code = (await v.page.locator(".x-code span").allInnerTexts()).join("-");
+  if (process.env.KEEP) appendFileSync(process.env.KEEP, `${code}\n`, { mode: 0o600 });
   await rest(1800);
   await v.click(v.page.getByText("I saved both somewhere safe"));
   await v.click("Continue");
@@ -154,7 +157,7 @@ await rest(1500);
 
 await ann.open("/");
 await ann.page.getByRole("button", { name: "Mint for free" }).waitFor();
-await say("Starting takes a fingerprint. No wallet, no seed phrase, no OKB.", "只需一次指纹即可开始：无需钱包、助记词或 OKB。");
+await say("Genesis is open: 1,111 free penguins. It takes a fingerprint. No wallet, no seed phrase, no OKB.", "创世系列已开放：1,111 只免费企鹅。只需一次指纹，无需钱包、助记词或 OKB。");
 await ann.click("Mint for free");
 await rest(1200);
 await newNest(ann);
@@ -198,10 +201,18 @@ await say("Its history is Unbroken: no ordinary key could ever move it. Once los
 await rest(1800);
 
 const art = await bob.page.evaluate(async () => Promise.all(Array.from({ length: 6 }, async (_, n) => {
-  const c = document.createElement("canvas"); c.width = c.height = 900; const g = c.getContext("2d");
-  const sky = g.createLinearGradient(0, 0, 900, 900); sky.addColorStop(0, `hsl(${n * 60} 70% 60%)`); sky.addColorStop(1, `hsl(${n * 60 + 80} 70% 25%)`);
-  g.fillStyle = sky; g.fillRect(0, 0, 900, 900);
-  for (let i = 0; i < 40; i++) { g.fillStyle = `hsla(${i * 9 + n * 60} 80% 70% / .4)`; g.beginPath(); g.arc((i * 211) % 900, (i * 137 + n * 90) % 900, 20 + (i % 7) * 14, 0, 7); g.fill(); }
+  // A 32 by 32 polar landscape, drawn large: a banded sky, a sun or moon, two ridges, ice and its light.
+  const c = document.createElement("canvas"); c.width = c.height = 960; const g = c.getContext("2d");
+  const dot = (x, y, w, h, fill) => { g.fillStyle = fill; g.fillRect(x * 30, y * 30, w * 30, h * 30); };
+  const [hue, light] = [[18, 58], [205, 66], [150, 40], [182, 46], [262, 34], [318, 50]][n];
+  for (let y = 0; y < 20; y++) dot(0, y, 32, 1, `hsl(${hue + Math.floor(y / 3) * 7} 62% ${light - 16 + Math.floor(y / 3) * 5}%)`);
+  for (let i = 0; i < 14; i++) dot((i * 11 + n * 5) % 32, (i * 7 + n * 3) % 11, 1, 1, "#ffffffaa");
+  const [sx, sy] = [5 + n * 4, 4 + (n % 3) * 2];
+  dot(sx, sy - 1, 3, 5, "#fff6d8"); dot(sx - 1, sy, 5, 3, "#fff6d8");
+  const ridge = (base, tall, step, fill, snow) => { for (let x = 0; x < 32; x++) { const h = Math.abs(((x + n * 5) % step) - step / 2) * tall; const top = Math.round(base - tall * step / 2 + h); dot(x, top, 1, 32 - top, fill); if (h < tall * 2) dot(x, top, 1, 1, snow); } };
+  ridge(20, 0.8, 14, `hsl(${hue + 20} 38% 34%)`, "#dcecff"); ridge(22, 0.6, 10, `hsl(${hue + 30} 42% 22%)`, "#a9c8ee");
+  dot(0, 23, 32, 9, `hsl(${hue + 10} 45% 72%)`); dot(0, 23, 32, 1, "#f4faff");
+  for (let i = 0; i < 9; i++) dot((i * 13 + n * 7) % 28, 25 + (i % 6), 2 + (i % 3), 1, `hsl(${hue} 50% 84%)`);
   return c.toDataURL("image/png").split(",")[1];
 })));
 await bob.open("/create");
@@ -211,12 +222,12 @@ const chooser = bob.page.waitForEvent("filechooser");
 await bob.click("Choose files");
 await (await chooser).setFiles([
   ...art.map((b, i) => ({ name: `${i + 1}.png`, mimeType: "image/png", buffer: Buffer.from(b, "base64") })),
-  { name: "names.csv", mimeType: "text/csv", buffer: Buffer.from("file,name,Sky\n1.png,Dawn,Red\n2.png,Noon,Yellow\n3.png,Pond,Green\n4.png,Lagoon,Teal\n5.png,Dusk,Blue\n6.png,Orchid,Pink") },
+  { name: "names.csv", mimeType: "text/csv", buffer: Buffer.from("file,name,Sky\n1.png,Dawn,Red\n2.png,Noon,Yellow\n3.png,Aurora,Green\n4.png,Lagoon,Teal\n5.png,Dusk,Blue\n6.png,Orchid,Pink") },
 ]);
 await bob.page.getByText("6 images named").waitFor();
 await bob.look(".x-pieces");
 await rest(1200);
-await bob.type("Name", "Bubble Skies");
+await bob.type("Name", "Polar Skies");
 await say("Paste your token's holders, and they go first. Qwaddle earns 2.5% of paid mints and 1% of sales.", "粘贴你的代币持有者名单，让他们优先铸造。Qwaddle 收取付费铸造的 2.5% 和交易的 1%。");
 await bob.click(bob.page.getByText("People on my list"));
 await bob.page.getByRole("textbox", { name: "Their addresses" }).fill(`address,amount\n${key.address},12\n0x97cfa1f04861fec1d3093caae908261fbe4e61ae,4`);

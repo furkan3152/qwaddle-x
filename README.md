@@ -4,11 +4,11 @@ English · [中文](README.zh.md)
 
 **NFTs that a stolen wallet key can't move.** A launchpad and marketplace on X Layer where every collection starts, trades and earns under post-quantum signatures that X Layer itself checks.
 
-[![ci](https://github.com/furkan3152/qwaddle-x/actions/workflows/ci.yml/badge.svg)](https://github.com/furkan3152/qwaddle-x/actions/workflows/ci.yml) ![X Layer](https://img.shields.io/badge/X%20Layer-testnet%201952-1f6feb) [![MIT](https://img.shields.io/badge/licence-MIT-2ea043)](LICENSE)
+[![ci](https://github.com/furkan3152/qwaddle-x/actions/workflows/ci.yml/badge.svg)](https://github.com/furkan3152/qwaddle-x/actions/workflows/ci.yml) ![X Layer](https://img.shields.io/badge/X%20Layer-mainnet%20196-1f6feb) [![MIT](https://img.shields.io/badge/licence-MIT-2ea043)](LICENSE)
 
-> **Status, 1 January 2027:** live on X Layer testnet, where a script walked the flows below in a real browser. Two parts take a day or more, and have run only on a local chain so far: hatching a chick and finishing a recovery. The account code is checked against X Layer mainnet on every push. Mainnet deployment is next.
+> **Live on X Layer mainnet since 2 January 2027: [qwaddle.app](https://qwaddle.app).** Genesis is open and free, and anyone can launch a collection. A script walked the flows below there in a real browser. Two parts take a day or more and have finished only on a local chain so far: hatching a chick, and a recovery, which started on mainnet on 2 January and can finish on the 4th.
 
-[For judges](JUDGES.md) · [Verify in two minutes](#verify-in-two-minutes) · [On chain](#on-chain) · [Known limits](#known-limits)
+[Open the site](https://qwaddle.app) · [For judges](JUDGES.md) · [Verify in two minutes](#verify-in-two-minutes) · [On chain](#on-chain) · [Known limits](#known-limits)
 
 ![Qwaddle on X Layer](docs/home.png)
 
@@ -26,10 +26,12 @@ Press one button and the key is used on both. The [first penguin](contracts/src/
 2. **Mint into it.** Collections mint only to quantum-safe accounts, and only after X Layer has checked the signature.
 3. **Trade from it.** Search, trending collections, filters by price, trait and quantum history, rarity ranks and one-click buying, all read straight from X Layer. An NFT stays in the Nest while it is listed. A buyer can pay from any wallet; the NFT lands in the buyer's own Nest.
 4. **Launch your own.** Drop in finished images with a CSV of traits, mix pixel layers, or point at a folder on IPFS. Choose who goes first: a pasted list, the holders of another collection, or everyone with X Layer's PQSBT. Images and pixel art are stored whole on X Layer.
-5. **Come back.** A Genesis penguin that stays in its Nest for a day, still Unbroken, brings its holder a free chick. The list is worked out from the chain, by [code](server/hatch.ts) whose key can hand out chicks and nothing else. PQSBT holders can take one straight away.
+5. **Come back.** Genesis is 1,111 free penguins, one per account. One that stays in its Nest for a day, still Unbroken, brings its holder a free chick. The list is worked out from the chain, by [code](server/hatch.ts) whose key can hand out chicks and nothing else. PQSBT holders can take one straight away.
 6. **Lose the key and keep the Nest.** A recovery code starts a two-day wait, then gives the Nest a new key. We pay that gas too. The old device shows an alarm and can stop it.
 
 ![A collection on Qwaddle](docs/collection.png)
+
+<sub>The collection page during our rehearsal on testnet.</sub>
 
 Two things you will not find on another marketplace:
 
@@ -93,7 +95,7 @@ The other five lines are in [JUDGES.md](JUDGES.md). The same command runs in CI 
 - **Collectors who hold for years**, for whom one stolen key or a future quantum computer costs the most.
 - **Creators pay 2.5% of a paid mint. Sellers pay 1% of a sale.** Creators keep up to 10% of resales. Free mints are free. The [contract](contracts/src/Qwaddle.sol) takes the fee and sends it to a Nest; nobody can raise it.
 - **An example, not a result:** 1,000 mints at 0.05 OKB bring the creator 48.75 OKB and Qwaddle 1.25.
-- **It can run for a long time on little.** A newcomer's first mint costs us about 0.00001 OKB of gas, measured on testnet, so 1,000 newcomers cost about 0.01 OKB. The fee on one mint sold at 0.01 OKB covers about 25 of them. If our server stops, any wallet can send the same signed action.
+- **It can run for a long time on little.** A newcomer's first mint costs us about 0.00001 OKB of gas, so 1,000 newcomers cost about 0.01 OKB. The fee on one mint sold at 0.01 OKB covers about 25 of them. If our server stops, any wallet can send the same signed action.
 
 ## Built during the event
 
@@ -111,32 +113,32 @@ An earlier Qwaddle ran on Robinhood Chain. Its Genesis mint was cancelled on 18 
 
 ## On chain
 
-**X Layer testnet, chain 1952.** Mainnet comes next; the site and this table will then point there. Every source is published and matches the code on chain exactly: [Sourcify](https://repo.sourcify.dev/1952/0x3aa131e91851f97c36548143caee5df5c3284bf5).
+**X Layer mainnet, chain 196**, since 2 January 2027. Every source is published and matches the code on chain exactly: [Sourcify](https://repo.sourcify.dev/196/0xfeb897723756ee272b5650279c6698232b1be7ae).
 
 | Contract | Address |
 | --- | --- |
-| Hub `Qwaddle` | [`0x3aa1…4bf5`](https://web3.okx.com/explorer/xlayer-test/address/0x3aa131e91851f97c36548143caee5df5c3284bf5) |
-| `NestFactory` | [`0xe42a…ca22`](https://web3.okx.com/explorer/xlayer-test/address/0xe42a9418d35f8c004ffe0a0f98411e097698ca22) |
-| `Market` | [`0xeB46…E002`](https://web3.okx.com/explorer/xlayer-test/address/0xeB4624B495ed0dadB2D73F8B23B983E61E2AE002) |
-| Genesis `Collection` | [`0xFAa0…1FDb`](https://web3.okx.com/explorer/xlayer-test/address/0xFAa07b7182867f32bDb3f117361a6eB286471FDb) |
-| Chicks `Collection` | [`0x2c43…7d41`](https://web3.okx.com/explorer/xlayer-test/address/0x2c43098f919a14035f0a4012B7f940b9EC617d41) |
-| `Heist` | [`0x25d6…fdf9`](https://web3.okx.com/explorer/xlayer-test/address/0x25d6e31f85ae497e1403ef2dae4c62d7fa41fdf9) |
-| `Twin` | [`0xaa10…18fc`](https://web3.okx.com/explorer/xlayer-test/address/0xaa103d8f243fef4117b6af4a7eee022dfd5718fc) |
+| Hub `Qwaddle` | [`0xfeb8…e7ae`](https://web3.okx.com/explorer/x-layer/address/0xfeb897723756ee272b5650279c6698232b1be7ae) |
+| `NestFactory` | [`0x43e8…720b`](https://web3.okx.com/explorer/x-layer/address/0x43e8948d7900a297141d9e5449b85d203f3c720b) |
+| `Market` | [`0xB831…1f62`](https://web3.okx.com/explorer/x-layer/address/0xB831469e03B07924236120ac29BEc2875D131f62) |
+| Genesis `Collection`, 1,111 penguins | [`0xe45F…2357`](https://web3.okx.com/explorer/x-layer/address/0xe45F4eadf2Bd996d679e17d067D834EE549E2357) |
+| Chicks `Collection` | [`0x8831…0ECC`](https://web3.okx.com/explorer/x-layer/address/0x88314c204d8d4E5E0DdcC4af24916276eFe20ECC) |
+| `Heist` | [`0x8571…2098`](https://web3.okx.com/explorer/x-layer/address/0x8571893ee3b5944b4b27e821d229e4eb96ef2098) |
+| `Twin` | [`0xb8a3…4c31`](https://web3.okx.com/explorer/x-layer/address/0xb8a3cdfa8d720a44a2f126241132d9bea1274c31) |
+| Treasury, a Nest | [`0x3916…E48f`](https://web3.okx.com/explorer/x-layer/address/0x3916afDFB318C37C8d7a241C2115d829413eE48f) |
 
 | What happened | Transaction |
 | --- | --- |
-| A new Nest opens and mints, authorised by ML-DSA-65 | [`0x9261d6…`](https://web3.okx.com/explorer/xlayer-test/tx/0x9261d6993c319be7185e7eecaff48284986ce3a5dae8e03194dda8a0879a4d37) |
-| It lists the NFT | [`0x43a765…`](https://web3.okx.com/explorer/xlayer-test/tx/0x43a765daa513092399c6759594b5abe4aac061b116299797b8d40943bc4b4a71) |
-| An ordinary wallet pays; the NFT lands in the buyer's new Nest | [`0x43e118…`](https://web3.okx.com/explorer/xlayer-test/tx/0x43e118832b68f4ac0f34081ca89075fb583965a706b59a07a75bf714e31e0e0f) |
-| It is sent to an ordinary wallet and becomes Broken | [`0xcfac54…`](https://web3.okx.com/explorer/xlayer-test/tx/0xcfac54da7e60f5f363084ba22c87c87a4d950fa26e219fa3fd12ef699fa2b897) |
-| The leaked key takes the penguin in its ordinary wallet | [`0xd478dc…`](https://web3.okx.com/explorer/xlayer-test/tx/0xd478dcae618a5579d4fb4d58cabeaebbd9db8be78c36b49af6310327fbc81bee) |
-| The same key on the penguin in the Nest: refused | [`0xa5d7d0…`](https://web3.okx.com/explorer/xlayer-test/tx/0xa5d7d0d1c7022c48e20b649384ec8c8f226780b3820152dafc4eee40871ef123) |
-| A theft with another ML-DSA key: refused | [`0x050938…`](https://web3.okx.com/explorer/xlayer-test/tx/0x050938943960ba3024d1375e55d3db8649f650a3c619945a4709c54d99556d74) |
-| A theft with a copied real signature: refused | [`0x1c21da…`](https://web3.okx.com/explorer/xlayer-test/tx/0x1c21da4f690a8e3c6561bbd173f3988a4e178e274bef6c14837362a86d5d19a1) |
-| A Nest creates a collection of finished images | [`0x0fbc80…`](https://web3.okx.com/explorer/xlayer-test/tx/0x0fbc8014e951d180ca1eff023094896babbcfa330d6c46a43741c9bbefe1e881) |
-| The SLH-DSA recovery key starts a recovery | [`0x2110e5…`](https://web3.okx.com/explorer/xlayer-test/tx/0x2110e5fd5f4b36b8962557fb15147e6d8eb6a3cb619881f44661e34b8ce778ee) |
+| A new Nest opens and mints, authorised by ML-DSA-65 | [`0x5ba9e1…`](https://web3.okx.com/explorer/x-layer/tx/0x5ba9e1aa3aa53f55578ac527e3fa279c331715bd39907bca7f9bf9b2c112f7a6) |
+| It lists the NFT | [`0x9aaaac…`](https://web3.okx.com/explorer/x-layer/tx/0x9aaaacd3384d816ab8d12db78f21276795d12ff9096f7c0ddee26ee1928b086e) |
+| An ordinary wallet pays; the NFT lands in the buyer's new Nest, and the fee and royalty in the treasury | [`0x674e30…`](https://web3.okx.com/explorer/x-layer/tx/0x674e30c66c3b527b79aa6dc8528dc7fcff69513b5ab7ba2a3b261255d6a274aa) |
+| The leaked key takes the penguin in its ordinary wallet | [`0x74c7f9…`](https://web3.okx.com/explorer/x-layer/tx/0x74c7f99ce4c28b8cb384e58c6fd168d8247911bd5528df79cd89bdb404031236) |
+| The same key on the penguin in the Nest: refused | [`0xf0df7f…`](https://web3.okx.com/explorer/x-layer/tx/0xf0df7f1ce6df9a5786cae2a620798975f6f8a9b778fcaf805d8f12ba47791b65) |
+| A theft with another ML-DSA key: refused | [`0x541af7…`](https://web3.okx.com/explorer/x-layer/tx/0x541af7148601d8f65de944b45ea045fad115d95463e236bb79bb852ceca7f0c1) |
+| A theft with a copied real signature: refused | [`0xb2d2ae…`](https://web3.okx.com/explorer/x-layer/tx/0xb2d2ae91cf8be8f9ee65efda53dc2121439645f1671ac545bd8d039a50276449) |
+| A Nest creates a collection of finished images | [`0xc68d63…`](https://web3.okx.com/explorer/x-layer/tx/0xc68d63c67f85a9268d55bcc3a17f39e36278c2cdcf2df6a3f2f83fe932b8cec3) |
+| The SLH-DSA recovery key starts a recovery; it can finish on 4 January | [`0xbf8959…`](https://web3.okx.com/explorer/x-layer/tx/0xbf89592d4d825b67546b8772b14501be95d74b96076f2e5d081062c11e21cd31) |
 
-These are our own test run, not users. X Layer's register of post-quantum accounts and PQSBT exist only on mainnet, so on testnet those two doors stay closed.
+These are our own tests, not users. The rehearsal on testnet 1952 is in [`1952.json`](app/public/deployments/1952.json).
 
 ## Run it yourself
 
@@ -147,8 +149,8 @@ These are our own test run, not users. X Layer's register of post-quantum accoun
 | 3 fixed answers for keys and digests | `npm test -w packages/nest` |
 | 10 questions to X Layer mainnet | `npm run proof` |
 | The whole product in a real browser | `node app/e2e/flow.mjs` |
-| What other people did, [our own accounts](contracts/our-accounts.json) left out | `npm run usage -- testnet`, or **Numbers** at the foot of the site |
-| Source code against the chain | `npm run verify -- testnet` |
+| What other people did, [our own accounts](contracts/our-accounts.json) left out | `npm run usage -- mainnet`, or **Numbers** at the foot of the site |
+| Source code against the chain | `npm run verify -- mainnet` |
 
 ```bash
 npm run chain                 # a local X Layer stand-in: real signatures, checked with the SDK
