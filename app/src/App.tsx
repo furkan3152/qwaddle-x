@@ -4,12 +4,13 @@ import { ButtonLink } from "./components/Button";
 import { OpenNestDialog, WalletPicker } from "./components/OpenNest";
 import { EmptyState } from "./components/parts";
 import { Loading } from "./components/Qelvin";
-import { Footer, Header, TabBar } from "./components/Shell";
+import { Footer, Header, Rail, TabBar } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
 import { Home } from "./pages/Home";
 import { useRoute, type Route } from "./router";
 
 const CollectionPage = lazy(() => import("./pages/Collection").then((m) => ({ default: m.CollectionPage })));
+const BrowsePage = lazy(() => import("./pages/Browse").then((m) => ({ default: m.BrowsePage })));
 const ItemPage = lazy(() => import("./pages/Item").then((m) => ({ default: m.ItemPage })));
 const ProfilePage = lazy(() => import("./pages/Profile").then((m) => ({ default: m.ProfilePage })));
 const NestPage = lazy(() => import("./pages/Nest").then((m) => ({ default: m.NestPage })));
@@ -19,7 +20,7 @@ const StatsPage = lazy(() => import("./pages/Stats").then((m) => ({ default: m.S
 const CheckPage = lazy(() => import("./pages/Check").then((m) => ({ default: m.CheckPage })));
 
 const TITLES: Record<Route["page"], string> = {
-  explore: "Quantum-protected NFTs on X Layer", collection: "Collection", item: "NFT", create: "Launch a collection", nest: "My Nest", profile: "Account",
+  explore: "Quantum-protected NFTs on X Layer", collections: "Collections", drops: "Drops", activity: "Activity", collection: "Collection", item: "NFT", create: "Launch a collection", nest: "My Nest", profile: "Account",
   heist: "Steal this penguin", stats: "What other people did here", check: "Is my wallet quantum-safe?", notfound: "Not found",
 };
 
@@ -38,10 +39,12 @@ export function App() {
       <Backdrop />
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
       <Header route={r} />
+      <Rail route={r} />
       <main id="main" className="main" tabIndex={-1}>
         <Suspense fallback={<div className="page"><Loading /></div>}>
           <div key={key} className="page-in">
             {r.page === "explore" && <Home />}
+            {(r.page === "collections" || r.page === "drops" || r.page === "activity") && <BrowsePage view={r.page} />}
             {r.page === "collection" && <CollectionPage address={r.address} />}
             {r.page === "item" && <ItemPage address={r.address} id={r.id} />}
             {r.page === "profile" && <ProfilePage address={r.address} />}
@@ -50,7 +53,7 @@ export function App() {
             {r.page === "heist" && <HeistPage />}
             {r.page === "stats" && <StatsPage />}
             {r.page === "check" && <CheckPage address={r.address} />}
-            {r.page === "notfound" && <div className="page"><EmptyState as="h1" title="Nothing here" pose="think" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>Qelvin looked everywhere.</EmptyState></div>}
+            {r.page === "notfound" && <div className="page"><EmptyState as="h1" title="Nothing here" pose="think" action={<ButtonLink to="/" variant="primary">Back to Discover</ButtonLink>}>Qelvin looked everywhere.</EmptyState></div>}
           </div>
         </Suspense>
       </main>

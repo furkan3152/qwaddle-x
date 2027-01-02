@@ -2,11 +2,14 @@ import { useEffect, useState } from "react";
 import type { Address } from "viem";
 import { leaveOverlaysTo } from "./lib/overlayHistory";
 
-/** #/, #/c/<address>, #/c/<address>/<id>, #/u/<address>, #/create, #/nest, #/heist, #/stats, #/check, #/check/<address>. */
+/** #/, #/c/<address>, #/c/<address>/<id>, #/u/<address>, #/collections, #/drops, #/activity, #/create, #/nest, #/heist, #/stats, #/check, #/check/<address>. */
 export type Route =
   | { page: "explore" }
   | { page: "collection"; address: Address }
   | { page: "item"; address: Address; id: number }
+  | { page: "collections" }
+  | { page: "drops" }
+  | { page: "activity" }
   | { page: "create" }
   | { page: "nest" }
   | { page: "profile"; address: Address }
@@ -25,7 +28,7 @@ export function parse(hash: string): Route {
   }
   if (a === "u" && addr && !c) return { page: "profile", address: addr };
   if (a === "check" && !c) return b && !addr ? { page: "notfound" } : { page: "check", address: addr ?? undefined };
-  if ((a === "create" || a === "nest" || a === "heist" || a === "stats") && !b) return { page: a };
+  if ((a === "collections" || a === "drops" || a === "activity" || a === "create" || a === "nest" || a === "heist" || a === "stats") && !b) return { page: a };
   return { page: "notfound" };
 }
 

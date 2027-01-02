@@ -35,12 +35,12 @@ export function CollectionPage({ address }: { address: Address }) {
   }, [address], 30_000);
   const col = data?.col;
   if (data && !col) {
-    return <div className="page"><EmptyState as="h1" title="Not a Qwaddle collection" pose="think" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>This address was not made by Qwaddle, so we show nothing from it and offer no buttons.</EmptyState></div>;
+    return <div className="page"><EmptyState as="h1" title="Not a Qwaddle collection" pose="think" action={<ButtonLink to="/" variant="primary">Back to Discover</ButtonLink>}>This address was not made by Qwaddle, so we show nothing from it and offer no buttons.</EmptyState></div>;
   }
   if (col && !col.isSealed) {
     return (
       <div className="page">
-        <EmptyState as="h1" title={`${col.name} is still being set up`} pose="think" action={same(col.creator, saved?.nest) ? <ButtonLink to="/create" variant="primary">Continue the upload</ButtonLink> : <ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
+        <EmptyState as="h1" title={`${col.name} is still being set up`} pose="think" action={same(col.creator, saved?.nest) ? <ButtonLink to="/create" variant="primary">Continue the upload</ButtonLink> : <ButtonLink to="/" variant="primary">Back to Discover</ButtonLink>}>
           Its art is not complete on X Layer yet, so nobody can mint.
         </EmptyState>
       </div>

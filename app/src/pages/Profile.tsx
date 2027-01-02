@@ -32,7 +32,7 @@ export function ProfilePage({ address }: { address: Address }) {
         <SectionHead id="held" title="Collected" />
         {!data ? <div className="grid-cards cols-6">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} h={240} />)}</div>
           : data.held.length ? <div className="grid-cards cols-6">{data.held.slice(0, 120).map(({ col, token }, i) => <NftCard key={col.address + token.id} col={col} token={token} index={i} price={price(col.address, token.id)} />)}</div>
-          : <EmptyState compact title="Nothing from Qwaddle here" action={<ButtonLink to="/" size="sm">Explore</ButtonLink>} />}
+          : <EmptyState compact title="Nothing from Qwaddle here" action={<ButtonLink to="/" size="sm">Discover</ButtonLink>} />}
       </section>
       <section className="section" aria-labelledby="did">
         <SectionHead id="did" title="Activity" />

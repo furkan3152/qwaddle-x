@@ -14,7 +14,7 @@
  *   heist, heistRecovery     32-byte secrets of the Nest that holds the heist's penguin
  *   heistWallet              ordinary key that really opens that Nest; it gets published
  *
- * Genesis: GENESIS_SUPPLY (default 555), GENESIS_LIST (a JSON file of addresses) and
+ * Genesis: GENESIS_SUPPLY (default 1111), GENESIS_LIST (a JSON file of addresses) and
  * GENESIS_DOORS ("badge,list,public"). All doors start closed. A run with GENESIS_DOORS opens the
  * ones it names and closes the others, and can be repeated at any time.
  *
@@ -24,6 +24,7 @@
  *
  * Money never goes to any of those. TREASURY_KEYS="<main id>,<recovery id>" names the Nest that
  * receives fees and royalties; both ids are public and shown on the "My Nest" page of the site.
+ * TREASURY=<address> names an ordinary wallet instead. Either can only receive, and is fixed for ever.
  * Outside mainnet it may be left out, and the studio Nest stands in.
  */
 import { randomBytes } from "node:crypto";
@@ -35,7 +36,7 @@ import { collectionAbi, heistAbi, layersAbi, nestAbi, nestFactoryAbi, qwaddleAbi
 import { ACCOUNT_REGISTRY, EOA_POLICY, ML_DSA_VALIDATORS, PQSBT } from "@qwaddle/nest/xlayer";
 import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
 import {
-  concat, createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http, parseEventLogs, toBytes, toHex, zeroAddress, zeroHash,
+  concat, createPublicClient, getAddress, isAddress, createWalletClient, defineChain, encodeFunctionData, formatEther, http, parseEventLogs, toBytes, toHex, zeroAddress, zeroHash,
   type Address, type Hex,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -69,7 +70,10 @@ const account = privateKeyToAccount(secrets.deployer);
 const wallet = createWalletClient({ account, chain, transport: http() });
 const treasuryKeys = process.env.TREASURY_KEYS?.split(",").map((x) => x.trim() as Hex);
 if (treasuryKeys && !(treasuryKeys.length === 2 && treasuryKeys.every((x) => /^0x[0-9a-f]{64}$/i.test(x)))) throw new Error("TREASURY_KEYS must be two 32-byte ids");
-// The treasury's recovery code also recovers our other Nests, so losing this machine loses nothing.
+const treasuryWallet = process.env.TREASURY as Address | undefined;
+if (treasuryWallet && (!isAddress(treasuryWallet) || getAddress(treasuryWallet) !== treasuryWallet)) throw new Error("TREASURY must be an address with its checksum capitals");
+if (treasuryKeys && treasuryWallet) throw new Error("Name one: TREASURY_KEYS or TREASURY");
+// A treasury Nest's recovery code also recovers our other Nests, so losing this machine loses nothing.
 const house = { main: mainKeyFrom(toBytes(secrets.studio)), recovery: treasuryKeys?.[1] ?? recoveryKeyFrom(toBytes(secrets.studioRecovery)).id };
 const brood = { main: mainKeyFrom(toBytes(secrets.hatchery)), recovery: house.recovery };
 const target = { main: mainKeyFrom(toBytes(secrets.heist)), recovery: recoveryKeyFrom(toBytes(secrets.heistRecovery)).id };
@@ -130,8 +134,13 @@ if (name !== "local") {
   const off = await pub.readContract({ address: EOA_POLICY, abi: qwaddlePolicy(), functionName: "isEoaSignDisabled", args: [account.address] });
   console.log(`  X Layer's EoaPolicy answers (${off})`);
 }
-if (name === "mainnet" && !treasuryKeys && !state.treasury) throw new Error("Say who receives the fees: TREASURY_KEYS");
+if (name === "mainnet" && !treasuryKeys && !treasuryWallet && !state.treasury) throw new Error("Say who receives the fees: TREASURY_KEYS or TREASURY");
 if (treasuryKeys) console.log(`  fees will go, for ever, to the Nest made from\n    main key      ${treasuryKeys[0]}\n    recovery key  ${treasuryKeys[1]}\n  Check both, in this order, against My Nest on the site. Its owner must open it once before any door opens.`);
+if (treasuryWallet) {
+  if (treasuryWallet === account.address) throw new Error("The deployer keeps no role afterwards; name another wallet");
+  const code = await pub.getCode({ address: treasuryWallet });
+  console.log(`  fees will go, for ever, to the ${code ? "CONTRACT" : "wallet"} ${treasuryWallet}, which has sent ${await pub.getTransactionCount({ address: treasuryWallet })} transactions here`);
+}
 if (!confirmed) {
   console.log("\nNothing was sent. Add --confirm to deploy.");
   process.exit(0);
@@ -157,11 +166,15 @@ const openNest = async (what: "studio" | "treasury" | "heistNest" | "hatchery", 
   return at;
 };
 const studio = await openNest("studio", house.main.id, house.recovery);
-const treasury = treasuryKeys ? await openNest("treasury", treasuryKeys[0]!, treasuryKeys[1]!) : state.treasury ?? studio;
+const treasury = treasuryKeys ? await openNest("treasury", treasuryKeys[0]!, treasuryKeys[1]!) : state.treasury ?? treasuryWallet ?? studio;
 if (treasuryKeys) {
   // It can never be changed, so a resumed run must not quietly use another one.
   const named = await pub.readContract({ address: nests, abi: nestFactoryAbi, functionName: "nestOf", args: [treasuryKeys[0]!, treasuryKeys[1]!] });
   if (named !== treasury) throw new Error(`TREASURY_KEYS name ${named}, but an earlier run used ${treasury}`);
+}
+if (treasuryWallet) {
+  if (treasury !== treasuryWallet) throw new Error(`TREASURY names ${treasuryWallet}, but an earlier run used ${treasury}`);
+  save({ treasury });
 }
 const policy = state.policy ?? (name === "local" ? await deploy("policy", "test/Stands.sol/PolicyStand") : EOA_POLICY);
 const registry = state.registry ?? (name === "local" ? await deploy("registry", "test/Stands.sol/RegistryStand") : name === "mainnet" ? ACCOUNT_REGISTRY : zeroAddress);
@@ -174,7 +187,7 @@ if (!state.market) save({ market: await pub.readContract({ address: hub, abi: qw
 // --------------------------------------------------------------- genesis
 
 interface ArtFile { name: string; symbol: string; description: string; palette: string[]; categories: { name: string; traits: { name: string; weight: number; rle: string }[] }[] }
-const SUPPLY = Number(process.env.GENESIS_SUPPLY ?? 555);
+const SUPPLY = Number(process.env.GENESIS_SUPPLY ?? 1111);
 const listFile = process.env.GENESIS_LIST;
 const list: Address[] = listFile ? JSON.parse(readFileSync(listFile, "utf8")) : [];
 

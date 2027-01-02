@@ -13,8 +13,7 @@ import {IAccountRegistry, IEoaPolicy, XLayerAccounts} from "./pq/XLayerAccounts.
  * @notice The hub: says who is quantum-safe, launches collections, and keeps the activity log
  *         the site reads (X Layer's public RPC serves only 100 blocks of events at a time).
  *
- * It has no owner. Fees go to `treasury`, fixed at deployment; ours is itself a Nest, so
- * not even Qwaddle's own income can be moved with an ordinary key.
+ * It has no owner. Fees go to `treasury`, fixed at deployment. It can only receive them.
  */
 contract Qwaddle is XLayerAccounts {
     enum Kind {

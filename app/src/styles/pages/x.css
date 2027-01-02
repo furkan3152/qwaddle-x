@@ -291,3 +291,14 @@
 .x-day { max-width: 90px; }
 .x-twin { align-content: start; }
 @media (max-width: 639px) { .x-statgrid { grid-template-columns: 1fr 1fr; gap: var(--s-3); } .x-statgrid .panel { padding: var(--s-4); } }
+
+/* ---------------------------------------------------------------- the Genesis drop */
+.x-hero .x-desc b { color: var(--text); }
+.x-hatched { position: absolute; right: var(--s-6); bottom: var(--s-5); display: flex; align-items: center; gap: var(--s-3); font-size: var(--fs-13); font-weight: 600; color: var(--ink); }
+.x-hatched ul { display: flex; gap: var(--s-2); list-style: none; margin: 0; padding: 0; }
+.x-hatched a { position: relative; display: block; width: 68px; height: 68px; box-shadow: 0 0 0 2px var(--ink); }
+.x-hatched a:hover { transform: translateY(-3px); }
+.x-hatched .art { width: 100%; height: 100%; }
+.x-hatched b { position: absolute; left: 0; bottom: 0; padding: 1px 4px; font-size: 11px; color: var(--text); background: var(--ink); }
+@media (max-width: 1099px) { .x-hatched { position: static; flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: 0 var(--s-4) var(--s-4); color: var(--text-2); } }
+@media (min-width: 1100px) and (max-width: 1399px) { .x-hatched li:nth-child(n + 4) { display: none; } }

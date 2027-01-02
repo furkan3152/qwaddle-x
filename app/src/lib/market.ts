@@ -32,12 +32,12 @@ export interface Market {
 }
 const key = (a: Address) => a.toLowerCase();
 
-/** Everything the home page needs, read together. Owners are counted for the busiest dozen only. */
-export async function market(cols: Collection[]): Promise<Market> {
+/** Everything a table of collections needs, read together, for the `most` busiest ones. */
+export async function market(cols: Collection[], most = 12): Promise<Market> {
   const [live, acts] = await Promise.all([listings(200), recentActivity()]);
   const busy = new Map<string, number>();
   for (const a of acts) busy.set(key(a.collection), (busy.get(key(a.collection)) ?? 0) + 1);
-  const top = [...cols].sort((a, b) => Number(b.isGenesis) - Number(a.isGenesis) || (busy.get(key(b.address)) ?? 0) - (busy.get(key(a.address)) ?? 0)).slice(0, 12);
+  const top = [...cols].sort((a, b) => Number(b.isGenesis) - Number(a.isGenesis) || (busy.get(key(b.address)) ?? 0) - (busy.get(key(a.address)) ?? 0)).slice(0, most);
   const owners = new Map(await Promise.all(top.map(async (c) => [key(c.address), new Set((await tokens(c)).map((t) => key(t.owner))).size] as const)));
   return { cols: top, live, acts, owners };
 }

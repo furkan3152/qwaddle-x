@@ -42,7 +42,7 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
   const [modal, setModal] = useState<"list" | "send" | null>(null);
   const [elsewhere, setElsewhere] = useState<string | null>(null);
 
-  if (data && !data.col) return <div className="page"><EmptyState as="h1" title="No such NFT" pose="think" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>} /></div>;
+  if (data && !data.col) return <div className="page"><EmptyState as="h1" title="No such NFT" pose="think" action={<ButtonLink to="/" variant="primary">Back to Discover</ButtonLink>} /></div>;
   const { col, token, listing } = data ?? {};
   // Held by this browser's Nest, or by a connected wallet that X Layer counts as post-quantum.
   const as = wallet?.safe && same(token?.owner, wallet.address) ? wallet.address : undefined;
@@ -61,7 +61,7 @@ export function ItemPage({ address, id }: { address: Address; id: number }) {
   return (
     <div className="page x-item">
       {error && <LoadError error={error} retry={retry} />}
-      <nav className="ip-crumbs" aria-label="Breadcrumb"><a href="#/">Explore</a> <Icon name="arrow" size="sm" /> <a href={`#${colLink(address)}`}>{col?.name ?? "Collection"}</a> <Icon name="arrow" size="sm" /> <span aria-current="page">#{id}</span></nav>
+      <nav className="ip-crumbs" aria-label="Breadcrumb"><a href="#/">Discover</a> <Icon name="arrow" size="sm" /> <a href={`#${colLink(address)}`}>{col?.name ?? "Collection"}</a> <Icon name="arrow" size="sm" /> <span aria-current="page">#{id}</span></nav>
       <div className="split-item">
         <div className="ip-left">
           <div className="ip-frame">

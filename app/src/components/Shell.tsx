@@ -2,41 +2,62 @@ import { useEffect, useState } from "react";
 import { CHAIN_NAME, explorerAddress, IS_MAINNET } from "../lib/config";
 import type { Route } from "../router";
 import { useApp } from "../state";
-import { Button } from "./Button";
+import { Button, IconButton } from "./Button";
 import { Icon, type IconName } from "./Icon";
 import { okb } from "./kit";
+import { Sheet } from "./Overlay";
 import { Qelvin } from "./Qelvin";
 import { SearchBox } from "./Search";
 
-const NAV: { page: Route["page"]; href: string; label: string; icon: IconName }[] = [
-  { page: "explore", href: "#/", label: "Explore", icon: "compass" },
-  { page: "heist", href: "#/heist", label: "Heist", icon: "key" },
-  { page: "create", href: "#/create", label: "Create", icon: "sparkle" },
-  { page: "check", href: "#/check", label: "Check", icon: "shield" },
-  { page: "nest", href: "#/nest", label: "My Nest", icon: "vault" },
+interface Place { page: Route["page"]; href: string; label: string; icon: IconName }
+const PLACES: Place[][] = [
+  [
+    { page: "explore", href: "#/", label: "Discover", icon: "compass" },
+    { page: "collections", href: "#/collections", label: "Collections", icon: "grid" },
+    { page: "drops", href: "#/drops", label: "Drops", icon: "sparkle" },
+    { page: "activity", href: "#/activity", label: "Activity", icon: "activity" },
+  ],
+  [
+    { page: "nest", href: "#/nest", label: "My Nest", icon: "vault" },
+    { page: "create", href: "#/create", label: "Launch", icon: "plus" },
+  ],
+  [
+    { page: "heist", href: "#/heist", label: "The heist", icon: "key" },
+    { page: "check", href: "#/check", label: "Wallet check", icon: "shield" },
+    { page: "stats", href: "#/stats", label: "Numbers", icon: "gauge" },
+  ],
 ];
-const current = (r: Route): Route["page"] => (r.page === "collection" || r.page === "item" || r.page === "profile" ? "explore" : r.page);
+const at = (page: Route["page"]) => PLACES.flat().find((p) => p.page === page)!;
+const TABS = [at("explore"), at("drops"), at("create"), at("activity"), at("nest")];
+const current = (r: Route): Route["page"] => (r.page === "collection" || r.page === "item" || r.page === "profile" ? "collections" : r.page);
+
+const Places = ({ route, onPick }: { route: Route; onPick?: () => void }) => PLACES.map((group) => (
+  <ul key={group[0]!.page}>
+    {group.map((p) => (
+      <li key={p.page}><a href={p.href} onClick={onPick} aria-current={current(route) === p.page ? "page" : undefined}><Icon name={p.icon} size="lg" /><span>{p.label}</span></a></li>
+    ))}
+  </ul>
+));
+
+/** The marketplace's menu down the left edge. It shows icons, and their names while pointed at or focused. */
+export const Rail = ({ route }: { route: Route }) => <nav className="rail" aria-label="Main"><Places route={route} /></nav>;
 
 export function Header({ route }: { route: Route }) {
   const { saved, nest, unlocked, setDialog } = useApp();
-  const at = current(route);
+  const [menu, setMenu] = useState(false);
   return (
     <header className="hdr">
-      <div className="wrap hdr-in">
+      <div className="hdr-in">
+        <IconButton className="hdr-menu" icon="menu" label="Menu" plain aria-expanded={menu} onClick={() => setMenu(true)} />
         <a className="logo" href="#/" aria-label="Qwaddle home">
           <img src="/qwaddle-mark.png" alt="" width={32} height={32} />
           <span className="wordmark">Qwaddle</span>
         </a>
         <SearchBox className="hdr-search hdr-search-in" shortcut />
-        <nav className="nav x-nav" aria-label="Main">
-          {NAV.slice(0, 4).map((n) => (
-            <a key={n.page} href={n.href} aria-current={at === n.page ? "page" : undefined}>{n.label}</a>
-          ))}
-        </nav>
         <div className="hdr-right">
           <span className="x-net badge"><i aria-hidden /> {CHAIN_NAME}</span>
           {saved ? (
-            <a className="acct" href="#/nest" aria-label="My Nest" aria-current={at === "nest" ? "page" : undefined}>
+            <a className="acct" href="#/nest" aria-label="My Nest" aria-current={route.page === "nest" ? "page" : undefined}>
               <span className={`pq-dot ${unlocked ? "" : "setup"}`} title={unlocked ? "Unlocked" : "Locked"} aria-hidden />
               <span className="bal">{nest ? `${okb(nest.balance, 3)} OKB` : "My Nest"}</span>
               <span className="av"><img src="/qelvin-32.png" alt="" width={28} height={28} /></span>
@@ -46,16 +67,17 @@ export function Header({ route }: { route: Route }) {
           )}
         </div>
       </div>
+      <Sheet open={menu} onClose={() => setMenu(false)} title="Menu"><nav className="rail-sheet" aria-label="All pages"><Places route={route} onPick={() => setMenu(false)} /></nav></Sheet>
     </header>
   );
 }
 
 export function TabBar({ route }: { route: Route }) {
-  const at = current(route);
+  const now = current(route);
   return (
     <nav className="tabbar" aria-label="Main">
-      {NAV.map((n) => (
-        <a key={n.page} href={n.href} aria-current={at === n.page ? "page" : undefined}><Icon name={n.icon} />{n.label}</a>
+      {TABS.map((n) => (
+        <a key={n.page} href={n.href} aria-current={now === n.page ? "page" : undefined}><Icon name={n.icon} />{n.label}</a>
       ))}
     </nav>
   );
