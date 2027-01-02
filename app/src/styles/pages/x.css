@@ -312,5 +312,6 @@
 .x-steps form { display: flex; gap: var(--s-2); }
 .x-steps form > :first-child { flex: 1; min-width: 0; }
 .x-steps form .btn { height: auto; }
+.x-human { min-height: 65px; }
 .x-step-err { color: var(--danger) !important; }
 .x-hatchcard { display: grid; gap: var(--s-2); margin-top: var(--s-2); }

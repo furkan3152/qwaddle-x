@@ -7,7 +7,7 @@ export default defineConfig(({ mode }) => {
   const connect = [env.VITE_RPC_URL || "https://rpc.xlayer.tech", "https://rpc.xlayer.tech", "https://testrpc.xlayer.tech", env.VITE_SERVER_URL]
     .filter(Boolean).map((u) => new URL(u!).origin);
   const policy = [
-    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https://ipfs.io https://*.ipfs.dweb.link https://arweave.net https://*.arweave.net", "font-src 'self'",
+    "default-src 'self'", "script-src 'self' https://challenges.cloudflare.com", "frame-src https://challenges.cloudflare.com", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https://ipfs.io https://*.ipfs.dweb.link https://arweave.net https://*.arweave.net", "font-src 'self'",
     `connect-src 'self' https://ipfs.io https://*.ipfs.dweb.link https://arweave.net https://*.arweave.net ${[...new Set(connect)].join(" ")}`, "worker-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
   ].join("; ");
   // Link previews need full addresses. Render tells the build where it will live.

@@ -13,6 +13,8 @@
  *   ALLOW_ORIGIN   the site's origin
  *   HATCH_AFTER    blocks a Genesis penguin has to stay before its chick hatches (default 86400, a day)
  *   JUDGE_PASSES   Genesis mints a day without a post on X, for the hackathon's judges (default 40)
+ *   TURNSTILE_SECRET  Cloudflare Turnstile's secret; needed once drop.json names its site key
+ *   DATABASE_URL   Postgres on Neon that remembers which X names have minted
  *   PROXIES        how many proxies of ours stand in front (default 0); only the address the
  *                  outermost of them saw is trusted, never what a visitor wrote in the header.
  *                  /health shows what the proxies wrote about you, to work the number out
@@ -24,6 +26,7 @@ import { concat, createPublicClient, createWalletClient, defineChain, encodeFunc
 import { privateKeyToAccount } from "viem/accounts";
 import { mainKeyFrom } from "@qwaddle/nest";
 import { hatch } from "./hatch.ts";
+import { isHuman, once } from "./gate.ts";
 import { checkPost, makePass, readPass } from "./quote.ts";
 import { judge, Limit, MAX_PAID, mintsFrom, visitor } from "./rules.ts";
 
@@ -44,13 +47,16 @@ const wallet = createWalletClient({ account, chain, transport: http(RPC) });
 const hatcher = mainKeyFrom(toBytes(keccak256(toHex(`hatcher ${process.env.GAS_KEY ?? process.env.GAS_SEED}`))));
 
 /** While our post is named there, a Genesis mint needs a pass: one for each X name that quoted it. */
-const drop = JSON.parse(readFileSync(new URL("../app/src/lib/drop.json", import.meta.url), "utf8")) as { quote: string };
+const drop = JSON.parse(readFileSync(new URL("../app/src/lib/drop.json", import.meta.url), "utf8")) as { quote: string; human: string };
 const SECRET = process.env.GAS_KEY ?? process.env.GAS_SEED!;
 const JUDGE = "judge";
 const judges = new Limit(Number(process.env.JUDGE_PASSES ?? 40), 24 * 3_600_000);
 const asked = new Limit(12, 10 * 60_000); // posts one visitor may have checked
-/** X names that have minted. A restart forgets them; the contract's own limit of one per account stays. */
-const minted = new Set<string>();
+const judgesHere = new Limit(2, 24 * 3_600_000); // for one visitor
+const HUMAN = process.env.TURNSTILE_SECRET;
+if (CHAIN_ID === 196 && drop.quote && !(HUMAN && process.env.DATABASE_URL)) throw new Error("Set TURNSTILE_SECRET and DATABASE_URL: the Genesis gate is on");
+/** X names that have minted. */
+const minted = once(process.env.DATABASE_URL, SECRET);
 
 const places = {
   nests: d.nests!, market: d.market!, heist: d.heist, twin: d.twin, payer: account.address,
@@ -145,7 +151,7 @@ async function settle(hash: Hex, entry: (typeof spending)[number], repays: bigin
 
 const plain = (e: unknown) => {
   const m = e instanceof Error ? e.message : "";
-  return /free ride|free gas|pay for|its own gas|gas price|one transaction|Slow down/.test(m) ? m.split("\n")[0]! : "The chain would refuse this right now.";
+  return /free ride|free gas|pay for|its own gas|gas price|one transaction|Slow down|has already minted|judge passes|not answering right now/.test(m) ? m.split("\n")[0]! : "The chain would refuse this right now.";
 };
 
 let balance: { at: number; okb: Promise<string> } = { at: 0, okb: Promise.resolve("") };
@@ -167,12 +173,13 @@ createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) if ((body += chunk).length > 2 * MAX_PAID + 1000) return say(413, { error: "Too large for one transaction." });
     if (req.url === "/pass") {
-      const { post, judge: isJudge } = JSON.parse(body);
-      if (isJudge) return say(200, { pass: makePass(SECRET, JUDGE) });
+      const { post, judge: isJudge, human } = JSON.parse(body);
       if (!asked.take(from)) return say(429, { error: slow });
       try {
+        if (HUMAN && !(await isHuman(HUMAN, human))) return say(400, { error: "The robot check did not pass. Try it once more." });
+        if (isJudge) return say(200, { pass: makePass(SECRET, JUDGE) });
         const { handle } = await checkPost(String(post));
-        if (minted.has(handle)) return say(400, { error: `@${handle} has already minted.` });
+        if (await minted.has(handle)) return say(400, { error: `@${handle} has already minted.` });
         return say(200, { pass: makePass(SECRET, handle), handle });
       } catch (e) {
         return say(400, { error: e instanceof Error ? e.message : "That did not work." });
@@ -185,8 +192,8 @@ createServer(async (req, res) => {
     const gated = !!drop.quote && !!d.genesis && (v.kind === "mint" || v.kind === "paid") && mintsFrom(to, data, d.genesis, d.nests!);
     const holder = gated ? readPass(SECRET, pass) : null;
     if (gated && !holder) return say(400, { error: "Genesis needs your minter card first: quote our post on X." });
-    if (holder && minted.has(holder)) return say(400, { error: `@${holder} has already minted.` });
-    if (holder === JUDGE && judges.full(JUDGE)) return say(429, { error: "Today's judge passes are used up." });
+    if (holder && holder !== JUDGE && (await minted.has(holder))) return say(400, { error: `@${holder} has already minted.` });
+    if (holder === JUDGE && (judges.full(JUDGE) || judgesHere.full(from))) return say(429, { error: "Today's judge passes are used up." });
     // Priced first: a batch the chain would refuse never holds up the Nest it names.
     const weighed = await weigh(to, data);
     const who = v.kind === "paid" ? [from, v.who] : v.kind === "mint" || v.kind === "action" ? [v.who] : [];
@@ -197,17 +204,21 @@ createServer(async (req, res) => {
     let release = () => {};
     const mine = new Promise<void>((ok) => { release = ok; }).then(() => { for (const x of who) underway.delete(x); });
     for (const x of who) underway.set(x, mine);
+    let held = false;
     try {
+      // Taken before sending, so one pass shown twice at once still mints once.
+      if (holder === JUDGE) {
+        if (!judges.take(JUDGE) || !judgesHere.take(from)) throw new Error("Today's judge passes are used up.");
+      } else if (holder && !(held = await minted.take(holder))) throw new Error(`@${holder} has already minted.`);
       const { hash, entry } = await send(weighed, to, data, v.kind, v.repays, () => {
         if (["mint", "action"].includes(v.kind) && !perNest.take(v.who)) throw new Error(slow);
         if (!recent.take(keccak256(concat([to, data])))) throw new Error(slow);
       });
       if (who.length) void settle(hash, entry, v.repays, who).finally(release);
-      if (holder === JUDGE) judges.take(JUDGE);
-      else if (holder) minted.add(holder);
       return say(200, { hash });
     } catch (e) {
       release();
+      if (held) await minted.free(holder!).catch(() => {});
       throw e;
     }
   } catch (e) {

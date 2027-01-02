@@ -6,6 +6,7 @@ import { earnPass } from "../lib/nest";
 import { query } from "../router";
 import { btnClass, Button } from "./Button";
 import { Input } from "./Form";
+import { Human, type HumanRef } from "./Human";
 import { Icon } from "./Icon";
 
 /** On while our post has an address. Then a Genesis mint asks for a post on X that quotes it. */
@@ -51,22 +52,33 @@ export function MinterCard({ onPass }: { onPass: () => void }) {
   const clean = typed.trim().replace(/^@|^https:\/\/(www\.)?(x|twitter)\.com\//, "").replace(/[/?].*$/, "");
   const valid = /^\w{1,15}$/.test(clean);
 
+  const [human, setHuman] = useState("");
+  const robot = useRef<HumanRef>(null);
+  const judging = !!query("judge");
   // The hackathon's judges try the mint without an account on X.
-  useEffect(() => { if (query("judge")) void earnPass({ judge: true }).then(onPass, () => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (judging && human) void earnPass({ judge: true, human }).then(onPass, (e) => setError(explain(e))); }, [human]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const check = async () => {
     setBusy(true);
     setError("");
     try {
-      await earnPass({ post });
+      await earnPass({ post, human });
       onPass();
     } catch (e) {
       setError(explain(e));
+      robot.current?.again(); // a check counts once
     } finally {
       setBusy(false);
     }
   };
   const text = `My Qwaddle minter card: ${cardCode(handle)} 🐧\n\n1,111 pixel penguins on X Layer. Free mint, free gas.`;
+  if (judging) return (
+    <div className="stack">
+      <p className="hint">Judge link: no post on X needed. One quick check that you are not a robot.</p>
+      <Human ref={robot} onToken={setHuman} />
+      {error && <p className="hint x-step-err" role="alert">{error}</p>}
+    </div>
+  );
   return (
     <ol className="x-steps">
       <li className={followed ? "done" : ""}>
@@ -94,8 +106,9 @@ export function MinterCard({ onPass }: { onPass: () => void }) {
         <b>Paste the link of your post</b>
         <form onSubmit={(e) => { e.preventDefault(); void check(); }}>
           <Input aria-label="Link of your post" placeholder="https://x.com/…/status/…" value={post} onChange={(e) => setPost(e.target.value)} invalid={!!error} />
-          <Button type="submit" size="sm" variant="primary" loading={busy} disabled={!post.trim()}>Unlock</Button>
+          <Button type="submit" size="sm" variant="primary" loading={busy} disabled={!post.trim() || !human}>Unlock</Button>
         </form>
+        <Human ref={robot} onToken={setHuman} />
         {error && <p className="hint x-step-err" role="alert">{error}</p>}
       </li>
     </ol>

@@ -13,5 +13,7 @@ services:
       - { key: CHAIN_ID, value: "196" }
       - { key: DAILY_OKB, value: "0.03" }
       - { key: GAS_SEED, generateValue: true }
+      - { key: TURNSTILE_SECRET, sync: false }
+      - { key: DATABASE_URL, sync: false }
       - { key: ALLOW_ORIGIN, value: "https://qwaddle.app" }
       - { key: PROXIES, value: "3" } # measured with /health: visitor, Cloudflare, Render

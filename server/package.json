@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node --experimental-strip-types --no-warnings index.ts",
-    "test": "node --experimental-strip-types --no-warnings --test rules.test.ts hatch.test.ts quote.test.ts"
+    "test": "node --experimental-strip-types --no-warnings --test rules.test.ts hatch.test.ts quote.test.ts gate.test.ts"
   },
   "dependencies": {
     "@openzeppelin/merkle-tree": "1.0.8",

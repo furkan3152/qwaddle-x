@@ -63,7 +63,7 @@ export const wakeServer = () => void gasPayer();
 
 const PASS = "qwaddle:pass";
 /** Asks our server to look at a visitor's post on X. Resolves to the name it was posted under. */
-export async function earnPass(ask: { post: string } | { judge: true }): Promise<string> {
+export async function earnPass(ask: ({ post: string } | { judge: true }) & { human: string }): Promise<string> {
   const r = await fetch(`${SERVER}/pass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) })
     .catch(() => { throw new Error("Our server is not answering. Try again in a minute."); });
   const j = (await r.json()) as { pass?: string; handle?: string; error?: string };
