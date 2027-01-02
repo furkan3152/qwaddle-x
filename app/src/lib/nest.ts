@@ -61,11 +61,29 @@ export function gasPayer(): Promise<Address | null> {
 /** Called when the page opens, so a sleeping server is awake by the first mint. */
 export const wakeServer = () => void gasPayer();
 
+const PASS = "qwaddle:pass";
+/** Asks our server to look at a visitor's post on X. Resolves to the name it was posted under. */
+export async function earnPass(ask: { post: string } | { judge: true }): Promise<string> {
+  const r = await fetch(`${SERVER}/pass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) })
+    .catch(() => { throw new Error("Our server is not answering. Try again in a minute."); });
+  const j = (await r.json()) as { pass?: string; handle?: string; error?: string };
+  if (!j.pass) throw new Error(j.error ?? "That did not work.");
+  localStorage.setItem(PASS, j.pass);
+  return j.handle ?? "judge";
+}
+/** Our server turned the pass down. Nothing else should be tried with it. */
+export const passRefused = (why: string) => {
+  const no = /minter card first|has already minted|judge passes/.test(why);
+  if (no) localStorage.removeItem(PASS);
+  return no;
+};
+export const hasPass = () => !!localStorage.getItem(PASS);
+
 /** Hands a transaction to our server. Resolves to { refused } with the reason when it will not send it. */
 export async function sponsor(tx: Transaction): Promise<{ hash: Hex } | { refused: string }> {
   if (!SERVER) return { refused: "" };
   try {
-    const r = await fetch(`${SERVER}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ to: tx.to, data: tx.data }) });
+    const r = await fetch(`${SERVER}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ to: tx.to, data: tx.data, pass: localStorage.getItem(PASS) ?? undefined }) });
     const j = await r.json();
     return r.ok ? { hash: j.hash } : { refused: String(j.error ?? "") };
   } catch {

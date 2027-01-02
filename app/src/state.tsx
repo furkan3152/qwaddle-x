@@ -5,7 +5,7 @@ import { connect, explain, findWallets, getDeployment, reader, waitFor, type Wal
 import { CHAIN_ID, type Deployment } from "./lib/config";
 import { hasBadge, holderKind, nestInfo, same, type Holder, type NestInfo } from "./lib/data";
 import { forget, loadSaved, lock, openBox, save, unlockWith, usePasskey, type SavedNest } from "./lib/keys";
-import { gasPayer, prepare, prepareSelfPaid, sendFrom, sponsor, type Transaction } from "./lib/nest";
+import { gasPayer, passRefused, prepare, prepareSelfPaid, sendFrom, sponsor, type Transaction } from "./lib/nest";
 import { okb } from "./lib/money";
 
 export interface Toast {
@@ -262,6 +262,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const free = await sponsor(tx).finally(() => window.clearTimeout(slow));
         if ("hash" in free) return await sent(free.hash);
         refused = free.refused;
+        if (passRefused(refused)) throw new Error(refused);
       }
       // 2. The Nest pays from its own OKB, still without any wallet.
       let missing = 0n;

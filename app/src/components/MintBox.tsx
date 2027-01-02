@@ -4,8 +4,8 @@ import type { Hex } from "viem";
 import { explain, reader } from "../lib/chain";
 import { explorerTx } from "../lib/config";
 import { isZero, type Collection } from "../lib/data";
-import { mintCall, NO_PASS, type Pass } from "../lib/nest";
-import { book, tokenName } from "../lib/books";
+import { hasPass, mintCall, NO_PASS, type Pass } from "../lib/nest";
+import { book, picture, tokenName } from "../lib/books";
 import { door, isOpen, ownPlace, passFromInvite, passFromWallet } from "../lib/passes";
 import { go, query } from "../router";
 import { useApp, type Done } from "../state";
@@ -13,6 +13,7 @@ import { Button } from "./Button";
 import { Input, Stepper } from "./Form";
 import { Icon } from "./Icon";
 import { colLink, int, itemLink, okbExact, TokenImg } from "./kit";
+import { CARD_NEEDED, HatchedCard, MinterCard } from "./MinterCard";
 import { Progress, Stat, Ticker } from "./parts";
 import { Celebrate } from "./Qelvin";
 import { ShareOnX } from "./Share";
@@ -75,6 +76,8 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
     if (!w) throw new Error("Cancelled.");
     return passFromWallet(col, nest, w);
   });
+  const [passed, setPassed] = useState(hasPass);
+  const [face, setFace] = useState("");
   const [upgraded, setUpgraded] = useState<"ask" | "no" | null>(null);
   const mineIsUpgraded = async () => {
     const w = await connectWallet().catch(() => null);
@@ -101,7 +104,7 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
       <div className="hm-prog x-prog"><Progress value={col.totalMinted} max={col.maxSupply} label={`${col.name} minted`} /></div>
       {won ? (
         <div className="x-won" ref={box}>
-          <Celebrate>{won.ids.slice(0, 3).map((id) => <Drawn key={id} col={col} id={id} onDrawn={id === won.ids[0] ? setDrawn : undefined} />)}</Celebrate>
+          <Celebrate>{won.ids.slice(0, 3).map((id) => <Drawn key={id} col={col} id={id} onDrawn={id === won.ids[0] ? (name, url) => { setDrawn(name); setFace(url); } : undefined} />)}</Celebrate>
           <div className="x-won-txt">
             <b>{won.ids.length > 1 ? `${won.ids.length} are yours` : `#${won.ids[0]} is yours`}</b>
             {!drawn && <span role="status">Its picture comes from the next block. Drawing it…</span>}
@@ -115,6 +118,7 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
               <Button size="sm" variant="primary" onClick={() => go(itemLink(col.address, won.ids[0]!))}>See my NFT</Button>
               <ShareOnX text={`I just minted ${col.name} #${won.ids[0]}. A stolen wallet key can't move it: X Layer itself checks a quantum-safe signature instead.`} path={itemLink(col.address, won.ids[0]!)} />
             </div>
+            {col.isGenesis && face && <HatchedCard url={face} id={won.ids[0]!} />}
           </div>
         </div>
       ) : left <= 0 ? (
@@ -123,6 +127,8 @@ export function MintBox({ col, className }: { col: Collection; className?: strin
         <p className="hm-mint-closed"><b>Not open yet.</b> {state === "soon" && `Opens ${when(col)}.`}</p>
       ) : room <= 0 ? (
         <p className="hm-mint-closed"><b>You have your share.</b> This account already minted {int(mine)}.</p>
+      ) : col.isGenesis && CARD_NEEDED && !passed ? (
+        <MinterCard onPass={() => setPassed(true)} />
       ) : (
         <div className="stack">
           {(state === "public" || ticket) && (
@@ -170,7 +176,7 @@ const when = (col: Collection, pub = false) => {
 };
 
 /** A fresh mint: an egg until its block is in, then the art. */
-function Drawn({ col, id, onDrawn }: { col: Collection; id: number; onDrawn?: (name: string) => void }) {
+function Drawn({ col, id, onDrawn }: { col: Collection; id: number; onDrawn?: (name: string, picture: string) => void }) {
   const [art, setArt] = useState<{ seed: Hex; slot: number } | null>(null);
   const { refresh } = useApp();
   useEffect(() => {
@@ -180,7 +186,7 @@ function Drawn({ col, id, onDrawn }: { col: Collection; id: number; onDrawn?: (n
       if (tk && !isZero(tk.seed)) {
         setArt({ seed: tk.seed, slot: tk.slot });
         refresh();
-        onDrawn?.(tokenName(col.name, id, await book(col.address).catch(() => undefined), tk.seed ? tk : undefined));
+        onDrawn?.(tokenName(col.name, id, await book(col.address).catch(() => undefined), tk.seed ? tk : undefined), (await picture(col.address, tk).catch(() => null)) ?? "");
       }
     }, 2000);
     return () => window.clearInterval(timer);

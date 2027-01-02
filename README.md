@@ -23,7 +23,7 @@ Press one button and the key is used on both. The [first penguin](contracts/src/
 ## What it does
 
 1. **Open a Nest.** A fingerprint or a password makes an ML-DSA-65 key on your device. The Nest is an account with no ordinary key at all. No wallet, no seed phrase, no OKB.
-2. **Mint into it.** Collections mint only to quantum-safe accounts, and only after X Layer has checked the signature.
+2. **Mint into it.** Genesis costs nothing, gas included. While our launch post is up, it asks for one thing: quote that post with your **minter card**, a trading card drawn from your X name. Our server [reads the post](server/quote.ts) before it pays; that you follow us is asked, not checked. The contract itself has no such door. Collections mint only to quantum-safe accounts, and only after X Layer has checked the signature.
 3. **Trade from it.** Search, trending collections, filters by price, trait and quantum history, rarity ranks and one-click buying, all read straight from X Layer. An NFT stays in the Nest while it is listed. A buyer can pay from any wallet; the NFT lands in the buyer's own Nest.
 4. **Launch your own.** Drop in finished images with a CSV of traits, mix pixel layers, or point at a folder on IPFS. Choose who goes first: a pasted list, the holders of another collection, or everyone with X Layer's PQSBT. Images and pixel art are stored whole on X Layer.
 5. **Come back.** Genesis is 1,111 free penguins, one per account. One that stays in its Nest for a day, still Unbroken, brings its holder a free chick. The list is worked out from the chain, by [code](server/hatch.ts) whose key can hand out chicks and nothing else. PQSBT holders can take one straight away.
@@ -145,7 +145,7 @@ These are our own tests, not users. The rehearsal on testnet 1952 is in [`1952.j
 | Check | Command |
 | --- | --- |
 | 76 contract tests: accounts, market, art, fixed review findings | `npm test -w contracts` |
-| 9 gas server tests | `npm test -w server` |
+| 12 gas server tests | `npm test -w server` |
 | 3 fixed answers for keys and digests | `npm test -w packages/nest` |
 | 10 questions to X Layer mainnet | `npm run proof` |
 | The whole product in a real browser | `node app/e2e/flow.mjs` |

@@ -8,7 +8,7 @@ import { MintBox } from "../components/MintBox";
 import { Badge, EmptyState, Kicker, SectionHead, Skeleton, Stat, Ticker } from "../components/parts";
 import { Qelvin } from "../components/Qelvin";
 import { CHAIN_NAME } from "../lib/config";
-import { collections, heist, listings, same, tokens, totals, type Collection } from "../lib/data";
+import { collections, listings, same, tokens, totals, type Collection } from "../lib/data";
 import { DropCard, minting, Trending } from "../components/Shelves";
 import { SearchBox } from "../components/Search";
 import { market } from "../lib/market";
@@ -29,7 +29,7 @@ async function fresh(cols: Collection[]) {
 function Hero({ col }: { col?: Collection }) {
   const state = col && door(col);
   const out = !!col && col.totalMinted >= col.maxSupply;
-  const badge = !col ? null : out ? <Badge>Sold out</Badge> : state === "public" ? <Badge tone="live">Minting now</Badge> : state === "early" ? <Badge tone="live">Early doors open</Badge> : <Badge tone="soon">Soon</Badge>;
+  const badge = !col ? null : out ? <Badge>Sold out</Badge> : state === "public" ? <Badge tone="live">Free mint is live</Badge> : state === "early" ? <Badge tone="live">Early doors open</Badge> : <Badge tone="soon">Soon</Badge>;
   const { data: newest } = useLoad(async () => (col?.totalMinted ? (await tokens(col, Math.max(1, col.totalMinted - 4), col.totalMinted)).reverse() : []), [col?.address, col?.totalMinted], 20_000);
   return (
     <article className="hm-hero px-frame rise x-hero" aria-labelledby="hero">
@@ -40,9 +40,11 @@ function Hero({ col }: { col?: Collection }) {
       <div className="hm-hero-content">
         <Kicker tone="gold">Genesis mint on {CHAIN_NAME}</Kicker>
         <h1 id="hero" className="t-brand-xl hm-hero-title x-title">{col ? <a href={`#${colLink(col.address)}`}>Qwaddle Genesis</a> : "Qwaddle Genesis"}</h1>
+        <ul className="x-free" aria-label="What it costs">
+          <li><b>0</b> OKB to mint</li><li><b>0</b> gas, we pay it</li><li><b>0</b> wallets needed</li>
+        </ul>
         <p className="hm-hero-desc x-desc">
-          <b>{int(col?.maxSupply ?? 1111)} penguins a stolen wallet key can't move.</b> Each one is drawn on X Layer itself and lives in a Nest,
-          an account that opens only with a quantum-safe key made on your device.
+          {int(col?.maxSupply ?? 1111)} pixel penguins, drawn whole on X Layer and completely free. Yours lives in a Nest, an account that opens only with your own quantum-safe key.
         </p>
         {col ? <MintBox col={col} className="hm-mintbox" /> : (
           <div className="hm-mintbox panel"><Skeleton w="60%" h={26} /><Skeleton h={8} style={{ margin: "18px 0" }} /><Skeleton h={48} radius={0} /></div>
@@ -68,8 +70,6 @@ export function Home() {
   const { deploymentError, saved } = useApp();
   // Each part loads and fails on its own, so a slow answer never holds back the mint box.
   const { data: cols, error, retry } = useLoad(() => collections(), [], 20_000);
-  const { data: h } = useLoad(heist, [], 20_000);
-  const { data: thief } = useLoad(async () => (h ? (await tokens({ address: h.collection, totalMinted: h.tokenId }, h.tokenId, h.tokenId))[0] : undefined), [h?.tokenId]);
   const { data: sums } = useLoad(totals, [], 20_000);
   const { data: figures } = useLoad(async () => (cols ? market(cols) : undefined), [cols?.length], 30_000);
   const { data: sale } = useLoad(async () => (cols ? fresh(cols) : undefined), [cols?.length], 20_000);
@@ -83,26 +83,13 @@ export function Home() {
     <div className="page home">
       <SearchBox className="home-search" />
       {error && !cols && <LoadError error={error} retry={retry} />}
-      <div className="hm-top x-top">
-        <Hero col={genesis} />
-        <aside className="x-side">
-          <a className="panel x-heist-card" href="#/heist">
-            <Kicker tone="gold">The heist</Kicker>
-            <h2 className="h-md">One stolen key, two penguins</h2>
-            <div className="x-pair">
-              <figure className="bad"><span className="x-pic">{h && <TokenImg col={h.collection} token={thief} />}</span><figcaption>Ordinary wallet<b>{h?.twin ? <>Stolen <Ticker value={h.twin.taken} />×</> : "Stolen"}</b></figcaption></figure>
-              <figure className="good"><span className="x-pic">{h && <TokenImg col={h.collection} token={thief} />}</span><figcaption>Nest<b>{h?.winner ? "Stolen" : "Still there"}</b></figcaption></figure>
-            </div>
-            <span className="btn secondary">Use the key yourself <Icon name="arrow" /></span>
-          </a>
-          <div className="panel x-totals" aria-label="Totals, read from X Layer">
-            <Stat label="Nests opened" value={sums ? <Ticker value={sums.nests} /> : "…"} size="sm" />
-            <Stat label="NFTs minted" value={sums ? <Ticker value={sums.mints} /> : "…"} size="sm" />
-            <Stat label="Sales" value={sums ? <Ticker value={sums.sales} /> : "…"} size="sm" />
-            <Stat label="Volume" value={sums ? okb(sums.volume) : "…"} unit="OKB" size="sm" />
-            <a className="link small x-more-stats" href="#/stats">The same without our own tests</a>
-          </div>
-        </aside>
+      <Hero col={genesis} />
+      <div className="panel x-totals" aria-label="Totals, read from X Layer">
+        <Stat label="Nests opened" value={sums ? <Ticker value={sums.nests} /> : "…"} size="sm" />
+        <Stat label="NFTs minted" value={sums ? <Ticker value={sums.mints} /> : "…"} size="sm" />
+        <Stat label="Sales" value={sums ? <Ticker value={sums.sales} /> : "…"} size="sm" />
+        <Stat label="Volume" value={sums ? okb(sums.volume) : "…"} unit="OKB" size="sm" />
+        <a className="link small" href="#/stats">Without our own tests</a>
       </div>
 
       <Trending figures={figures} />

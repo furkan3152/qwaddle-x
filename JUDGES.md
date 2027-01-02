@@ -13,7 +13,7 @@
 
 ## Five minutes
 
-1. On [the first page](https://qwaddle.app), press **Mint for free**. A fingerprint or a password opens your Nest on the way.
+1. Open [the mint](https://qwaddle.app/#/?judge=1) and press **Mint for free**. This link skips the post on X that other visitors are asked for. A fingerprint or a password opens your Nest on the way.
 2. On your NFT's page, ask X Layer to check its birth signature, then change one bit.
 3. Drop a few images into [**Launch**](https://qwaddle.app/#/create) and make a collection. It costs about 0.0003 OKB, which your Nest pays.
 4. Run the proof. Node 22, no wallet, no key:

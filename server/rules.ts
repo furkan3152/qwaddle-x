@@ -81,6 +81,12 @@ export async function judge(to: Address, data: Hex, p: Places): Promise<Verdict>
   return { who: nest, kind, repays: 0n };
 }
 
+/** Whether a batch mints from this collection, whoever pays for it. */
+export function mintsFrom(to: Address, data: Hex, collection: Address, nests: Address): boolean {
+  const calls = (same(to, nests) ? fnOf(nestFactoryAbi as Abi, data).args![2] : fnOf(nestAbi as Abi, data).args![0]) as { to: Address; data: Hex }[];
+  return Array.isArray(calls) && calls.some((c) => same(c.to, collection) && fnOf(collectionAbi as Abi, c.data).functionName === "mint");
+}
+
 /** Counts per key in a sliding window. */
 export class Limit {
   private seen = new Map<string, number[]>();

@@ -22,7 +22,6 @@ const PLACES: Place[][] = [
     { page: "create", href: "#/create", label: "Launch", icon: "plus" },
   ],
   [
-    { page: "heist", href: "#/heist", label: "The heist", icon: "key" },
     { page: "check", href: "#/check", label: "Wallet check", icon: "shield" },
     { page: "stats", href: "#/stats", label: "Numbers", icon: "gauge" },
   ],
@@ -104,6 +103,7 @@ export function Footer() {
         <span className="beta">{IS_MAINNET ? "Unaudited beta: only use amounts you can afford to lose." : "Test network: nothing here has real value."}</span>
         <span className="ftr-links">
           <a href="#/check">How it is protected</a>
+          <a href="#/heist">The heist</a>
           <a href="#/stats">Numbers</a>
           {link && <a href={link} target="_blank" rel="noreferrer noopener">Contracts</a>}
         </span>

@@ -12,6 +12,7 @@
  *                  so the balance on the key is the real ceiling: keep it small
  *   ALLOW_ORIGIN   the site's origin
  *   HATCH_AFTER    blocks a Genesis penguin has to stay before its chick hatches (default 86400, a day)
+ *   JUDGE_PASSES   Genesis mints a day without a post on X, for the hackathon's judges (default 40)
  *   PROXIES        how many proxies of ours stand in front (default 0); only the address the
  *                  outermost of them saw is trusted, never what a visitor wrote in the header.
  *                  /health shows what the proxies wrote about you, to work the number out
@@ -23,7 +24,8 @@ import { concat, createPublicClient, createWalletClient, defineChain, encodeFunc
 import { privateKeyToAccount } from "viem/accounts";
 import { mainKeyFrom } from "@qwaddle/nest";
 import { hatch } from "./hatch.ts";
-import { judge, Limit, MAX_PAID, visitor } from "./rules.ts";
+import { checkPost, makePass, readPass } from "./quote.ts";
+import { judge, Limit, MAX_PAID, mintsFrom, visitor } from "./rules.ts";
 
 const CHAIN_ID = Number(process.env.CHAIN_ID ?? 196);
 const RPC = process.env.RPC_URL ?? { 196: "https://rpc.xlayer.tech", 1952: "https://testrpc.xlayer.tech/terigon", 31337: "http://127.0.0.1:8546" }[CHAIN_ID]!;
@@ -40,6 +42,15 @@ const account = privateKeyToAccount((process.env.GAS_KEY as Hex | undefined) ?? 
 const wallet = createWalletClient({ account, chain, transport: http(RPC) });
 /** Owns the Chicks collection through a Nest and nothing else; see hatch.ts. */
 const hatcher = mainKeyFrom(toBytes(keccak256(toHex(`hatcher ${process.env.GAS_KEY ?? process.env.GAS_SEED}`))));
+
+/** While our post is named there, a Genesis mint needs a pass: one for each X name that quoted it. */
+const drop = JSON.parse(readFileSync(new URL("../app/src/lib/drop.json", import.meta.url), "utf8")) as { quote: string };
+const SECRET = process.env.GAS_KEY ?? process.env.GAS_SEED!;
+const JUDGE = "judge";
+const judges = new Limit(Number(process.env.JUDGE_PASSES ?? 40), 24 * 3_600_000);
+const asked = new Limit(12, 10 * 60_000); // posts one visitor may have checked
+/** X names that have minted. A restart forgets them; the contract's own limit of one per account stays. */
+const minted = new Set<string>();
 
 const places = {
   nests: d.nests!, market: d.market!, heist: d.heist, twin: d.twin, payer: account.address,
@@ -149,16 +160,33 @@ createServer(async (req, res) => {
       if (Date.now() - balance.at > 10_000) balance = { at: Date.now(), okb: pub.getBalance({ address: account.address }).then(formatEther, () => "unknown") };
       return say(200, { chain: CHAIN_ID, payer: account.address, hatcher: hatcher.id, okb: await balance.okb, spentToday: formatEther(spentToday()), proxies: PROXIES, forwarded: req.headers["x-forwarded-for"] ?? null });
     }
-    if (req.method !== "POST" || req.url !== "/send") return say(404, { error: "Not here" });
+    if (req.method !== "POST" || (req.url !== "/send" && req.url !== "/pass")) return say(404, { error: "Not here" });
     const slow = "Slow down a little and try again.";
     const from = visitor(req.headers["x-forwarded-for"], req.socket.remoteAddress, PROXIES);
     if (!knocks.take(from)) return say(429, { error: slow });
     let body = "";
     for await (const chunk of req) if ((body += chunk).length > 2 * MAX_PAID + 1000) return say(413, { error: "Too large for one transaction." });
-    const { to, data } = JSON.parse(body);
+    if (req.url === "/pass") {
+      const { post, judge: isJudge } = JSON.parse(body);
+      if (isJudge) return say(200, { pass: makePass(SECRET, JUDGE) });
+      if (!asked.take(from)) return say(429, { error: slow });
+      try {
+        const { handle } = await checkPost(String(post));
+        if (minted.has(handle)) return say(400, { error: `@${handle} has already minted.` });
+        return say(200, { pass: makePass(SECRET, handle), handle });
+      } catch (e) {
+        return say(400, { error: e instanceof Error ? e.message : "That did not work." });
+      }
+    }
+    const { to, data, pass } = JSON.parse(body);
     if (!isAddress(to) || !isHex(data)) return say(400, { error: "Not a transaction" });
     const v = await judge(to, data, places);
     if (!perPlace[v.kind].take(from)) return say(429, { error: slow });
+    const gated = !!drop.quote && !!d.genesis && (v.kind === "mint" || v.kind === "paid") && mintsFrom(to, data, d.genesis, d.nests!);
+    const holder = gated ? readPass(SECRET, pass) : null;
+    if (gated && !holder) return say(400, { error: "Genesis needs your minter card first: quote our post on X." });
+    if (holder && minted.has(holder)) return say(400, { error: `@${holder} has already minted.` });
+    if (holder === JUDGE && judges.full(JUDGE)) return say(429, { error: "Today's judge passes are used up." });
     // Priced first: a batch the chain would refuse never holds up the Nest it names.
     const weighed = await weigh(to, data);
     const who = v.kind === "paid" ? [from, v.who] : v.kind === "mint" || v.kind === "action" ? [v.who] : [];
@@ -175,6 +203,8 @@ createServer(async (req, res) => {
         if (!recent.take(keccak256(concat([to, data])))) throw new Error(slow);
       });
       if (who.length) void settle(hash, entry, v.repays, who).finally(release);
+      if (holder === JUDGE) judges.take(JUDGE);
+      else if (holder) minted.add(holder);
       return say(200, { hash });
     } catch (e) {
       release();

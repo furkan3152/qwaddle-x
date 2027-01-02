@@ -41,13 +41,9 @@
 .x-big { font-family: var(--font-display); font-size: var(--fs-34); font-weight: 700; line-height: 1.1; }
 
 /* ---------------------------------------------------------------- home */
-.x-top { align-items: stretch; }
 .x-hero .x-desc { display: block; max-width: 460px; overflow: visible; }
-.x-side { display: grid; grid-template-rows: 1fr auto; gap: var(--s-5); min-width: 0; }
-.x-heist-card { --fr: var(--gold-edge); display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); padding: var(--s-5); color: inherit; }
-.x-heist-card:hover { --fr: var(--gold); }
-.x-heist-card .btn { margin-top: auto; }
-.x-totals { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4) var(--s-5); padding: var(--s-5); }
+.x-totals { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-4) var(--s-10); margin-top: var(--s-5); padding: var(--s-4) var(--s-6); }
+.x-totals .link { margin-left: auto; }
 .x-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-5); }
 .x-cov { display: grid; place-items: center; overflow: hidden; background: var(--night-3); }
 .x-cov .art { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
@@ -220,8 +216,7 @@
 
 @media (max-width: 1099px) {
   .x-top, .x-heist-top, .x-create-grid, .x-manage-grid { grid-template-columns: minmax(0, 1fr); }
-  .x-side { grid-template: none / 1fr 1fr; }
-  .x-heist-top { gap: var(--s-8); }
+    .x-heist-top { gap: var(--s-8); }
   .x-heist-art { max-width: 420px; }
   .x-create-side { position: static; }
   .x-col-mint { grid-column: 1 / -1; }
@@ -229,7 +224,7 @@
   .x-nest-stats, .x-nest-acts { grid-column: 1 / -1; }
 }
 @media (max-width: 639px) {
-  .x-side, .x-keys, .x-methods, .x-ways { grid-template-columns: minmax(0, 1fr); }
+  .x-keys, .x-methods, .x-ways { grid-template-columns: minmax(0, 1fr); }
   .x-sig { grid-template-columns: repeat(16, 1fr); }
   .act-table .tbl td, .act-table .tbl th { padding-inline: 8px; }
   .act-table .tbl td { white-space: normal; }
@@ -258,7 +253,6 @@
 .x-center { justify-content: center; }
 .x-keynote { max-width: 70ch; }
 .x-tech { margin-top: var(--s-4); }
-.x-more-stats { grid-column: 1 / -1; }
 .x-okx { display: grid; gap: var(--s-2); padding: var(--s-3); background: var(--night-1); }
 .x-ladder { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
 .x-ladder li { display: grid; grid-template-columns: 118px 1fr; gap: var(--s-3); align-items: center; color: var(--text-3); }
@@ -303,3 +297,20 @@
 @media (max-width: 1099px) { .x-hatched { position: static; flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: 0 var(--s-4) var(--s-4); color: var(--text-2); } }
 @media (min-width: 1100px) and (max-width: 1399px) { .x-hatched li:nth-child(n + 4) { display: none; } }
 @media (min-width: 1100px) { .x-hatched > span { padding: 4px 8px; color: var(--text); background: var(--ink); } .x-hatched li:nth-child(n + 5) { display: none; } }
+.x-free { display: flex; gap: var(--s-3); list-style: none; margin: var(--s-5) 0 0; padding: 0; }
+.x-free li { flex: 1; padding: 10px 12px; font-size: var(--fs-13); font-weight: 600; line-height: 1.3; color: var(--ink); background: var(--aurora); box-shadow: 0 4px 0 0 var(--aurora-edge); }
+.x-free b { display: block; font-family: var(--font-display); font-size: var(--fs-34); line-height: 1; }
+@media (max-width: 639px) { .x-hero .x-desc { display: none; } .x-free { margin-bottom: var(--s-5); gap: var(--s-2); } .x-free li { padding: 8px 10px; } }
+
+/* ---------------------------------------------------------------- the minter card and its three steps */
+.x-card { display: block; width: 100%; height: auto; }
+.x-steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.x-steps > li { counter-increment: s; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); padding-left: 38px; }
+.x-steps > li::before { content: counter(s); position: absolute; left: 0; top: -2px; width: 26px; height: 26px; display: grid; place-items: center; font-weight: 700; color: var(--ink); background: var(--gold); }
+.x-steps > li.done::before { background: var(--aurora); }
+.x-steps > li:first-child { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.x-steps form { display: flex; gap: var(--s-2); }
+.x-steps form > :first-child { flex: 1; min-width: 0; }
+.x-steps form .btn { height: auto; }
+.x-step-err { color: var(--danger) !important; }
+.x-hatchcard { display: grid; gap: var(--s-2); margin-top: var(--s-2); }
