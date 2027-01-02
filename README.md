@@ -109,7 +109,7 @@ All contracts, accounts, the site and the gas server in this repository were wri
 | New ideas | | Quantum history, birth signature, the heist, wallet check, chicks |
 | Kept | | Penguin art, visual style, the on-chain pixel format |
 
-An earlier Qwaddle ran on Robinhood Chain. Its Genesis mint was cancelled on 18 December 2026 and refunded.
+An earlier Qwaddle ran on Robinhood Chain. Its Genesis mint was cancelled on 18 December 2026 and refunded. [Why we moved to X Layer](https://x.com/QwaddlePad/status/2139341324721471901).
 
 ## On chain
 
@@ -176,6 +176,6 @@ server/      pays gas for signed Nest actions, reveals art, lists new chick hold
 
 ## Team
 
-Furkan Akdoğan, solo: design, contracts, site. [GitHub](https://github.com/furkan3152) · [X](https://x.com/AkdoganCoin)
+Furkan Akdoğan, solo: design, contracts, site. [GitHub](https://github.com/furkan3152) · [X](https://x.com/AkdoganCoin) · [Qwaddle on X](https://x.com/QwaddlePad)
 
 MIT. The copy of OKX's X Layer SDK in `vendor/` is MIT or Apache-2.0, [by OKX](vendor/xlayer-pqc/ORIGIN.md).

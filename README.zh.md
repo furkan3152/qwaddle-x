@@ -60,4 +60,4 @@ npm run proof
 
 ## 团队
 
-Furkan Akdoğan，独立开发者：设计、合约与网站。[GitHub](https://github.com/furkan3152) · [X](https://x.com/AkdoganCoin)
+Furkan Akdoğan，独立开发者：设计、合约与网站。[GitHub](https://github.com/furkan3152) · [X](https://x.com/AkdoganCoin) · [Qwaddle 官方 X](https://x.com/QwaddlePad)

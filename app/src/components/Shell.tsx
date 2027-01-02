@@ -105,6 +105,7 @@ export function Footer() {
           <a href="#/check">How it is protected</a>
           <a href="#/heist">The heist</a>
           <a href="#/stats">Numbers</a>
+          <a href="https://x.com/QwaddlePad" target="_blank" rel="noreferrer noopener">X</a>
           {link && <a href={link} target="_blank" rel="noreferrer noopener">Contracts</a>}
         </span>
       </div>
